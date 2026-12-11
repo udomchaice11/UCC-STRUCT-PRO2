@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.10.1
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.10.2
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -54,7 +54,7 @@ Create application › Upload your static files › ลาก `index.html` ก�
 
 ## มีอะไรบ้าง
 
-- **Wind Engine 0.10.1** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; code design รองรับทิศทุก 15° ส่วน CFD D3Q19 รองรับ footprint รูปทรงอิสระแบบ extruded และอาคารข้างเคียงหลายหลัง แสดงสนามความเร็ว/แนวลม/แรงดัน, ใช้ Longdo Map เป็น site locator และนำเข้ารอยอาคาร OSM/GeoJSON พร้อมแก้ความสูง โดยแรงออกแบบยังใช้ผล Code ส่วน CFD เป็น cross-check เท่านั้น
+- **Wind Engine 0.10.2** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีอย่างละเอียดของ มยผ. รองรับภูมิประเทศ A/B/C, K = 0.08/0.10/0.14, คำนวณ Cg จากสมการ (3-4)–(3-11) ด้วยคาบ Modal/ความหน่วง และตรวจโก่งตัว H/500 ที่ Iw = 0.75; code design รองรับทิศทุก 15° ส่วน CFD D3Q19 รองรับ footprint รูปทรงอิสระแบบ extruded และอาคารข้างเคียงหลายหลัง โดยแรงออกแบบยังใช้ผล Code ส่วน CFD เป็น cross-check เท่านั้น
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
 - **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shear และ P-Δ/P-δ แบบ iterative geometric stiffness
@@ -63,11 +63,11 @@ Create application › Upload your static files › ลาก `index.html` ก�
 - **File Connectivity Phase 4** อ่าน/เขียน SAFE `.f2k`/`.$sf` โดยตรง ครอบคลุม point, line, slab shell, restraint, point spring, load pattern/case, point/surface/line load และ load combination; สร้างชุด benchmark สำหรับเปิดเทียบใน SAP2000, ETABS, midas และ SAFE พร้อมค่าอ้างอิง/เกณฑ์คลาดเคลื่อน
 - **Verification Phase 5** ตรวจเทียบคำตอบทฤษฎีคานต่อเนื่อง portal frame, modal ของ shear building, แผ่น Timoshenko/Mindlin และ AISC P-Δ พร้อมแสดง % difference, เกณฑ์ผ่านรายกรณี และ Verification Manual PDF ใน Help; ผล SAP2000/ETABS/midas/SAFE ยังเป็น pending จนกว่าจะได้ผลจากโปรแกรมจริง
 - **PT Slab Design 0.9.0** กำหนด strand/จำนวนเส้น/jacking และดึงปลายเดียวหรือสองปลาย คำนวณ friction–wobble–anchor set–long-term loss ตามความยาว แยก PT-Transfer/PT-Final แล้วตรวจ stress, strength, bonded reinforcement, punching, balanced load และ long-term deflection ราย design strip พร้อมขั้นตอนคำนวณและ tendon-plan DXF
-- **Foundation Feedback 0.9.0** ใช้ service/strength reactions ออกแบบ pile cap 1–9 ต้น แล้วแทน fixed support ด้วย six-DOF pile-group spring เพื่อวิเคราะห์อาคารซ้ำ; ค่า allowable และ pile axial/lateral stiffness เป็นข้อมูลที่ผู้ใช้ออกแบบต้องยืนยัน
+- **Foundation Feedback** ใช้ service/strength reactions ออกแบบ pile cap 1–9 ต้น แล้วแทน fixed support ด้วย six-DOF pile-group spring เพื่อวิเคราะห์อาคารซ้ำ; เพิ่มตัวช่วยกฎกระทรวงฐานราก พ.ศ. 2566 สำหรับ allowable bearing/pile resistance และบังคับระยะเข็มกลุ่มอย่างน้อย 3D ตามข้อ 21; ค่า allowable และ pile stiffness ยังเป็นข้อมูลที่วิศวกรต้องยืนยันจากข้อมูลปฐพี/ผลทดสอบ
 - **โมเดล** กริดและชั้นอิสระ วาดคาน เสา พื้น จุดรองรับ Fixed / Pinned / Roller / กำหนดเอง คานลดระดับ (rigid offset) คานหงาย ปลดแรง เสาบนคาน บันได สีชิ้นส่วน กลุ่มออกแบบ (mark); คลิกขวายกเลิกคำสั่งวาด คลุมเลือกแบบ Window/Crossing และสร้าง Member เอียง/เยื้องจากพิกัด Global X/Y/Z ได้
 - **วัสดุและหน้าตัดราย Member** เพิ่มวัสดุและหน้าตัดได้หลายรายการ แล้ว Assign ให้ Member ที่เลือกทีละชิ้นหรือทั้งชุด; Member ใหม่เลือก material/section ก่อนสร้างได้
 - **พื้น** วาดในช่องคานหรือใส่ทุกช่องของชั้น วิเคราะห์ 3D ด้วย shell mesh อัตโนมัติ ถ่าย area load และแรงสมมูล PT เข้า shell โดยตรง; วิธีถ่ายลงคานเดิมยังใช้กับการวิเคราะห์ XY/โมเดลที่ไม่ mesh
-- **น้ำหนักตามมาตรฐานไทย** น้ำหนักจรตามประเภทการใช้ (กฎกระทรวง พ.ศ. 2566) แรงลมตามกฎกระทรวง พ.ศ. 2566 ข้อ 17 หรือ มยผ. 1311-50 แผ่นดินไหว มยผ. 1301/1302-61 วิธีแรงสถิตเทียบเท่า การรวมน้ำหนัก ACI 318-19 หรือกฎกระทรวง พ.ศ. 2566 (1.4D + 1.7L)
+- **น้ำหนักตามมาตรฐานไทย** น้ำหนักจรตามประเภทการใช้ (กฎกระทรวง พ.ศ. 2566) แรงลมตามกฎกระทรวง พ.ศ. 2566 ข้อ 17 หรือ มยผ. 1311-50 แผ่นดินไหว มยผ. 1301/1302-61 พร้อมสเปกตรัม 2 รูปและตารางแอ่งกรุงเทพฯ 10 โซน; ตัวคัดกรองกฎกระทรวงแผ่นดินไหว พ.ศ. 2564 เลือกได้ครบ 77 จังหวัดและแจ้งบริเวณ 1/2/3 กับเงื่อนไขข้อ 4
 - **ผลวิเคราะห์** รูปการเสียรูปแบบ Extrude (หน้าตัดจริง) ไดอะแกรม N V T M ความเค้น อัตราส่วนออกแบบ และ contour ของ shell M11/M22/Mmax พร้อมเส้น design strip แบบ SAFE
 - **ตรวจสอบด้วยมือ** สมดุลแรงทุก load case แรงในเสาจากพื้นที่รับน้ำหนัก statics ของคาน และขอบเขต wL²/24–wL²/8 เทียบกับ FEM
 - **ออกแบบ** คาน เสา พื้น ฐานรากแผ่เดี่ยว ฐานรากเสาเข็ม 1–9 ต้น ฐานรากแผ่ (Mat) บันได ผนังรับน้ำหนักสำเร็จรูป พร้อมรายการคำนวณ

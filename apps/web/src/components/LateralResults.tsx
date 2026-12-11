@@ -1,11 +1,11 @@
-import type { Model } from '@udomstr/solver';
+import { checkWindServiceDeflection, type AnalysisResult, type Model } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 import CfdPressures from './CfdPressures';
 
 export const lateralCaseIds = ['WX', 'WY', 'EX', 'EY'] as const;
 export type LateralCaseId = string;
 
-export default function LateralResults({ model, caseId, onCase }: { model: Model; caseId: LateralCaseId; onCase: (id: LateralCaseId) => void }) {
+export default function LateralResults({ model, analysis, caseId, onCase }: { model: Model; analysis?: AnalysisResult | null; caseId: LateralCaseId; onCase: (id: LateralCaseId) => void }) {
   const nodes = new Map(model.nodes.map((node) => [node.id, node]));
   const totals = new Map<number, { x: number; y: number; z: number; n: number }>();
   for (const load of model.nodalLoads) {
@@ -21,6 +21,7 @@ export default function LateralResults({ model, caseId, onCase }: { model: Model
   const lateral = model.meta?.lateral;
   const cfd = model.meta?.cfdWind?.[caseId];
   const codeWind = model.meta?.windEngine?.[caseId];
+  const windDeflection = codeWind && analysis ? checkWindServiceDeflection(model, codeWind.result, analysis) : undefined;
   const wind = (caseId === 'WX' || caseId === 'WY') ? lateral?.wind : undefined;
   const seismic = caseId.startsWith('E') ? lateral?.seismic : undefined;
   const denominator = seismic?.levels.reduce((sum, row) => sum + row.W * row.z ** seismic.k, 0);
@@ -50,6 +51,7 @@ export default function LateralResults({ model, caseId, onCase }: { model: Model
     {codeWind && <>
       <p>ที่มา {codeWind.result.input.code} · ทิศ {codeWind.result.input.angle}° · {codeWind.result.input.method} · แรงตามมาตรฐานใช้สำหรับออกแบบ</p>
       <p className="num">q = {fmt(codeWind.result.referencePressure, 3)} kPa · V = {fmt(codeWind.result.referenceSpeed, 1)} m/s · Cg = {fmt(codeWind.result.gustFactor, 3)}</p>
+      {windDeflection && <p className={windDeflection.passed ? 'pass' : 'err'}>โก่งตัวลมที่ยอดสำหรับ Iw = 0.75: {fmt(windDeflection.topDeflectionService * 1000, 2)} mm / H/500 {fmt(windDeflection.limit * 1000, 2)} mm · D/C {fmt(windDeflection.ratio, 3)} · {windDeflection.passed ? 'ผ่าน' : 'ไม่ผ่าน'}</p>}
       {codeWind.stale && <p className="warn">กรอบหรือระดับชั้นเปลี่ยนแล้ว คำนวณ Wind Engine ใหม่ก่อนใช้แรง</p>}
     </>}
     {!wind && !seismic && !cfd && !codeWind && totals.size > 0 && <p>แรงที่ระบุในโมเดล · ไม่มีตัวแปรวิธีสถิตเทียบเท่าในข้อมูลต้นทาง</p>}

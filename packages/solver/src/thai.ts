@@ -77,7 +77,8 @@ export function windCe(z: number, exposure: 'A' | 'B'): number {
  */
 export function dpt1311Pressure(z: number, H: number, o: Dpt1311Input) {
   const zn = WIND_ZONES[o.zone];
-  const q = (0.5 * 1.25 * zn.V50 ** 2 * zn.TF) / 1000; // kPa
+  // DPT 1311-50 2.3.2: strength reference speed V = TF·V50 (TF is a speed factor, not a pressure factor).
+  const q = (0.5 * 1.25 * (zn.V50 * zn.TF) ** 2) / 1000; // kPa
   const Cg = 2.0;
   const windward = o.Iw * q * windCe(Math.max(z, 0.1), o.exposure) * Cg * 0.8;
   const leeward = o.Iw * q * windCe(H / 2, o.exposure) * Cg * 0.5;

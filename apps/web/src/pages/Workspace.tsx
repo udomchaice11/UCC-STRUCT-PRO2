@@ -1118,7 +1118,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
         <p className="warn" style={{ margin: 0 }}>จันทันต่อกับแนวเสาริมทั้งสองด้าน สันวิ่งแนว X และใช้หน้าตัดคานของอาคาร โปรแกรมยังไม่สร้างโหลดมุง แรงลมบนหลังคา หรือมวลแผ่นดินไหวหลังคาให้</p>
       </FloatWin>}
       {forms.includes('lateral') && <FloatWin title={full.meta?.cfdWind?.[lateralCase] ? 'แรงลม CFD · แรงที่จุดต่อ' : 'แรงลมและแผ่นดินไหว · วิธีสถิต'} onClose={() => closeForm('lateral')} x={36} y={108} width={560}>
-        <LateralResults model={full} caseId={lateralCase} onCase={setLateralCase} />
+        <LateralResults model={full} analysis={a} caseId={lateralCase} onCase={setLateralCase} />
         {seismicSlabWarning && <p className="warn">ตรวจมวลแผ่นดินไหวหลังเพิ่มหรือลบพื้น</p>}
         {roofWarning && <p className="warn">สูตรและแรงด้านข้างนี้ยังไม่รวมน้ำหนักและแรงลมของโครงหลังคาจั่ว</p>}
       </FloatWin>}

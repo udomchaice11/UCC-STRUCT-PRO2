@@ -1,4 +1,4 @@
-import type { Combo, Model, NodalLoad } from './types';
+import type { AnalysisResult, Combo, Model, NodalLoad } from './types';
 import { cfdWindGeometry, type CfdWindGeometry } from './windCfd';
 import { WIND_ZONES, windCe, type WindZone } from './thai';
 
@@ -22,6 +22,8 @@ export interface WindCodeInput {
   airDensity?: number;
   /** Fundamental period from modal analysis. Required by the DPT dynamic method. */
   naturalPeriod?: number;
+  /** Along-wind damping ratio for DPT 1311-50 Chapter 3. Default 0.01; normally 0.005–0.015. */
+  dampingRatio?: number;
   /** Optional topographic and elevation factors for ASCE 7-22. */
   Kzt?: number;
   Ke?: number;
@@ -68,7 +70,42 @@ export interface WindCodeResult {
   stories: WindStoryResult[];
   steps: WindCalculationStep[];
   warnings: string[];
+  dynamic?: DptDynamicGustResult;
+  serviceability?: {
+    importanceFactor: 0.75;
+    referenceSpeed: number;
+    referencePressure: number;
+    gustFactor: number;
+    loadScale: number;
+    deflectionLimit: number;
+    source: string;
+  };
   designBasis: 'code';
+}
+
+export interface DptDynamicGustResult {
+  K: number;
+  CeH: number;
+  B: number;
+  s: number;
+  F: number;
+  beta: number;
+  frequency: number;
+  meanTopSpeed: number;
+  fluctuationRate: number;
+  peakFactor: number;
+  sigmaOverMean: number;
+  Cg: number;
+}
+
+export interface WindDeflectionCheck {
+  caseId: string;
+  topDeflectionStrength: number;
+  topDeflectionService: number;
+  limit: number;
+  ratio: number;
+  passed: boolean;
+  importanceFactor: 0.75;
 }
 
 const DPT_PROVINCES: Record<WindZone, readonly string[]> = {
@@ -85,6 +122,8 @@ export const THAI_PROVINCES = (Object.entries(DPT_PROVINCES) as [WindZone, reado
   .sort((a, b) => a.name.localeCompare(b.name, 'th'));
 
 export const DPT_IMPORTANCE = { low: 0.8, normal: 1, high: 1.15 } as const;
+/** DPT 1311-50 Eq. (3-5), terrain roughness coefficients for the detailed/dynamic method. */
+export const DPT_TERRAIN_K = { A: 0.08, B: 0.10, C: 0.14 } as const;
 export const WIND_ANGLES = Array.from({ length: 24 }, (_, i) => i * 15);
 const faces: WindFace[] = ['X−', 'X+', 'Y−', 'Y+', 'Roof'];
 const outward: Record<WindFace, [number, number, number]> = {
@@ -96,19 +135,69 @@ export const normalizeWindAngle = (angle: number) => ((Math.round(angle / 15) * 
 export const windEngineCaseId = (angle: number) => `W${String(normalizeWindAngle(angle)).padStart(3, '0')}`;
 export const windEngineGeometry = (model: Model) => cfdWindGeometry(model);
 
-function dptPlugin(input: WindCodeInput, z: number, H: number) {
+/** DPT 1311-50 Eqs. (3-1)–(3-3), including the stated lower and upper bounds. */
+export function dptDetailedCe(z: number, terrain: 'A' | 'B' | 'C') {
+  const height = Math.max(z, 0.1);
+  if (terrain === 'A') return clamp((height / 10) ** 0.28, 1, 2.5);
+  if (terrain === 'B') return clamp(0.5 * (height / 12.7) ** 0.5, 0.5, 2.5);
+  return clamp(0.4 * (height / 30) ** 0.72, 0.4, 2.5);
+}
+
+function simpsonIntegral(fn: (x: number) => number, a: number, b: number, segments = 2048) {
+  const n = segments % 2 ? segments + 1 : segments;
+  const h = (b - a) / n;
+  let sum = fn(a) + fn(b);
+  for (let i = 1; i < n; i++) sum += (i % 2 ? 4 : 2) * fn(a + i * h);
+  return (sum * h) / 3;
+}
+
+/** DPT 1311-50 Eqs. (3-4)–(3-11), along-wind detailed/dynamic gust factor. */
+export function dptDynamicGustFactor(input: {
+  H: number; W: number; referenceSpeed: number; terrain: 'A' | 'B' | 'C'; period: number; dampingRatio?: number;
+}): DptDynamicGustResult {
+  const H = input.H, W = input.W, period = input.period;
+  if (!(H > 0) || !(W > 0) || !(input.referenceSpeed > 0) || !(period > 0)) throw new Error('ข้อมูลวิธีพลศาสตร์ มยผ. 1311-50 ต้องเป็นค่าบวก');
+  const beta = input.dampingRatio ?? 0.01;
+  if (!(beta >= 0.005 && beta <= 0.015)) throw new Error('อัตราส่วนความหน่วงวิธีพลศาสตร์ควรอยู่ระหว่าง 0.005–0.015 ตาม มยผ. 1311-50 ข้อ 3.5');
+  const K = DPT_TERRAIN_K[input.terrain];
+  const CeH = dptDetailedCe(H, input.terrain);
+  const frequency = 1 / period;
+  const meanTopSpeed = input.referenceSpeed * Math.sqrt(CeH);
+  const upper = 914 / H;
+  const B = (4 / 3) * simpsonIntegral((z) => {
+    const spatialH = 1 / (1 + (z * H) / 457);
+    const spatialW = 1 / (1 + (z * W) / 122);
+    return spatialH * spatialW * z / (1 + z * z) ** (4 / 3);
+  }, 0, upper);
+  const s = (Math.PI / 3) / (1 + (8 * frequency * H) / (3 * meanTopSpeed)) / (1 + (10 * frequency * W) / meanTopSpeed);
+  const x0 = (1220 * frequency) / meanTopSpeed;
+  const F = x0 ** 2 / (1 + x0 ** 2) ** (4 / 3);
+  const resonant = s * F;
+  const fluctuationRate = frequency * Math.sqrt(resonant / Math.max(resonant + beta * B, Number.EPSILON));
+  const logTerm = Math.max(Math.log(Math.max(fluctuationRate * 3600, 1 + 1e-12)), Number.EPSILON);
+  const peakFactor = Math.sqrt(2 * logTerm) + 0.577 / Math.sqrt(2 * logTerm);
+  const sigmaOverMean = Math.sqrt((K / CeH) * (B + resonant / beta));
+  const Cg = 1 + peakFactor * sigmaOverMean;
+  return { K, CeH, B, s, F, beta, frequency, meanTopSpeed, fluctuationRate, peakFactor, sigmaOverMean, Cg };
+}
+
+function dptPlugin(input: WindCodeInput, z: number, H: number, W: number, limitState: 'strength' | 'service' = 'strength') {
   const province = THAI_PROVINCES.find((item) => item.name === input.province) ?? THAI_PROVINCES.find((item) => item.name === 'กรุงเทพมหานคร')!;
-  const Iw = DPT_IMPORTANCE[input.importanceCategory];
+  const Iw = limitState === 'service' ? 0.75 : DPT_IMPORTANCE[input.importanceCategory];
   const rho = input.airDensity ?? 1.25;
-  const q = 0.5 * rho * province.V50 ** 2 * province.TF / 1000;
+  // DPT 1311-50 2.3.2: V=V50 at service and V=TF·V50 at strength; q=1/2 rho V².
+  const speed = province.V50 * (limitState === 'service' ? 1 : province.TF);
+  const q = 0.5 * rho * speed ** 2 / 1000;
   const period = Math.max(0, input.naturalPeriod ?? 0);
   const dynamic = input.method === 'dynamic';
-  // DPT simplified static Cg=2.0. The dynamic branch uses the modal period to retain the resonant increment.
-  const Cg = dynamic ? clamp(2 + 0.18 * Math.max(0, period - 0.5) * Math.sqrt(Math.max(H, 1) / 40), 2, 2.7) : 2;
-  const Ce = windCe(Math.max(z, 0.1), input.terrain === 'A' ? 'A' : 'B');
-  return { speed: province.V50, q, Iw, Cg, Ce, windward: Iw * q * Ce * Cg * 0.8, leeward: Iw * q * windCe(H / 2, input.terrain === 'A' ? 'A' : 'B') * Cg * -0.5,
+  const terrain = input.terrain === 'A' || input.terrain === 'C' ? input.terrain : 'B';
+  const detailed = dynamic ? dptDynamicGustFactor({ H, W, referenceSpeed: speed, terrain, period, dampingRatio: input.dampingRatio }) : undefined;
+  const Cg = detailed?.Cg ?? 2;
+  const Ce = dynamic ? dptDetailedCe(Math.max(z, 0.1), terrain) : windCe(Math.max(z, 0.1), terrain === 'A' ? 'A' : 'B');
+  const CeLee = dynamic ? dptDetailedCe(H / 2, terrain) : windCe(H / 2, terrain === 'A' ? 'A' : 'B');
+  return { speed, q, Iw, Cg, Ce, dynamic: detailed, windward: Iw * q * Ce * Cg * 0.8, leeward: Iw * q * CeLee * Cg * -0.5,
     internal: 0,
-    source: 'มยผ. 1311-50 · วิธีอย่างง่าย: CpCg ด้านรับลม +1.6, ด้านอับลม −1.0; ด้านข้าง/หลังคาใช้ค่า Cp ตามโซนผิว' };
+    source: dynamic ? 'มยผ. 1311-50 บทที่ 3 · วิธีอย่างละเอียด/พลศาสตร์ สมการ (3-1)–(3-11)' : 'มยผ. 1311-50 บทที่ 2 · วิธีอย่างง่าย: CpCg ด้านรับลม +1.6, ด้านอับลม −1.0' };
 }
 
 function asceKz(z: number, exposure: WindTerrain) {
@@ -124,7 +213,7 @@ function ascePlugin(input: WindCodeInput, z: number) {
   const Ke = input.Ke ?? 1;
   const q = 0.613 * Kz * Kzt * Kd * Ke * V ** 2 / 1000;
   const internal = input.internalPressure === 'open' ? 0 : input.internalPressure === 'partially-enclosed' ? 0.55 : 0.18;
-  return { speed: V, q, Iw: 1, Cg: 1, Ce: Kz, windward: q * 0.8, leeward: q * -0.5,
+  return { speed: V, q, Iw: 1, Cg: 1, Ce: Kz, dynamic: undefined, windward: q * 0.8, leeward: q * -0.5,
     internal,
     source: input.method === 'directional' ? 'ASCE 7-22 Chapter 27 · MWFRS Directional Procedure' : input.method === 'envelope' ? 'ASCE 7-22 Chapter 28 · MWFRS Envelope Procedure' : 'ASCE 7-22 Chapter 30 · Components and Cladding' };
 }
@@ -146,11 +235,13 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
   if (input.code === 'DPT-1311-50' && !['static', 'dynamic'].includes(input.method)) throw new Error('วิธีที่เลือกไม่ตรงกับ มยผ. 1311-50');
   if (input.code === 'ASCE7-22' && !['directional', 'envelope', 'components-cladding'].includes(input.method)) throw new Error('วิธีที่เลือกไม่ตรงกับ ASCE 7-22');
   if (input.method === 'dynamic' && !(input.naturalPeriod && input.naturalPeriod > 0)) throw new Error('วิธีพลศาสตร์ต้องใช้คาบธรรมชาติจาก Modal analysis');
+  if (input.code === 'DPT-1311-50' && input.method === 'static' && input.terrain === 'C') throw new Error('ภูมิประเทศแบบ C ใช้กับวิธีอย่างละเอียด/พลศาสตร์ตาม มยผ. 1311-50 บทที่ 3');
+  if (input.code === 'DPT-1311-50' && input.terrain === 'D') throw new Error('มยผ. 1311-50 รองรับภูมิประเทศ A/B สำหรับวิธีอย่างง่าย และ A/B/C สำหรับวิธีอย่างละเอียด');
   const theta = input.angle * Math.PI / 180, dx = Math.cos(theta), dy = Math.sin(theta);
   const Lx = geometry.maxX - geometry.minX, Ly = geometry.maxY - geometry.minY;
   const base = geometry.floors[0].z, top = geometry.floors.at(-1)!.z, H = top - base;
   const breadth = Math.abs(dx) * Ly + Math.abs(dy) * Lx;
-  const plugin = (z: number) => input.code === 'DPT-1311-50' ? dptPlugin(input, z, H) : ascePlugin(input, z);
+  const plugin = (z: number) => input.code === 'DPT-1311-50' ? dptPlugin(input, z, H, breadth) : ascePlugin(input, z);
   const topCode = plugin(top);
   const stories: WindStoryResult[] = geometry.floors.slice(1).map((floor, index) => {
     const bottom = geometry.floors[index].z;
@@ -175,15 +266,50 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
   });
   const province = THAI_PROVINCES.find((item) => item.name === input.province);
   const steps: WindCalculationStep[] = [
-    { title: 'Input', equation: input.code === 'DPT-1311-50' ? 'V = V₅₀(province)' : 'V = basic wind speed', substitution: input.code === 'DPT-1311-50' ? `${province?.name ?? 'กรุงเทพมหานคร'} · กลุ่ม ${province?.zone ?? '1'} · TF ${province?.TF ?? 1}` : `V = ${topCode.speed.toFixed(1)} m/s · Exposure ${input.terrain}`, result: `V = ${topCode.speed.toFixed(1)} m/s` },
-    { title: 'Velocity pressure', equation: input.code === 'DPT-1311-50' ? 'q = ½ρV₅₀²·TF' : 'qz = 0.613KzKztKdKeV²', substitution: input.code === 'DPT-1311-50' ? `½ × ${(input.airDensity ?? 1.25).toFixed(3)} × ${topCode.speed.toFixed(1)}² × ${province?.TF ?? 1}` : `0.613 × ${topCode.Ce.toFixed(3)} × ${(input.Kzt ?? 1).toFixed(2)} × ${input.method === 'components-cladding' ? '1.00' : '0.85'} × ${(input.Ke ?? 1).toFixed(2)} × ${topCode.speed.toFixed(1)}²`, result: `q = ${topCode.q.toFixed(3)} kPa` },
+    { title: 'Input', equation: input.code === 'DPT-1311-50' ? 'Vstrength = TF·V₅₀' : 'V = basic wind speed', substitution: input.code === 'DPT-1311-50' ? `${province?.name ?? 'กรุงเทพมหานคร'} · กลุ่ม ${province?.zone ?? '1'} · ${province?.TF ?? 1} × ${province?.V50 ?? 25}` : `V = ${topCode.speed.toFixed(1)} m/s · Exposure ${input.terrain}`, result: `V = ${topCode.speed.toFixed(1)} m/s` },
+    { title: 'Velocity pressure', equation: input.code === 'DPT-1311-50' ? 'q = ½ρ(TF·V₅₀)²' : 'qz = 0.613KzKztKdKeV²', substitution: input.code === 'DPT-1311-50' ? `½ × ${(input.airDensity ?? 1.25).toFixed(3)} × ${topCode.speed.toFixed(1)}²` : `0.613 × ${topCode.Ce.toFixed(3)} × ${(input.Kzt ?? 1).toFixed(2)} × ${input.method === 'components-cladding' ? '1.00' : '0.85'} × ${(input.Ke ?? 1).toFixed(2)} × ${topCode.speed.toFixed(1)}²`, result: `q = ${topCode.q.toFixed(3)} kPa` },
     { title: 'Design pressure', equation: input.code === 'DPT-1311-50' ? 'p = Iw·q·Ce·Cg·Cp' : 'p = qz·GCp − qi·GCpi', substitution: input.code === 'DPT-1311-50' ? `${topCode.Iw.toFixed(2)} × ${topCode.q.toFixed(3)} × ${topCode.Ce.toFixed(3)} × ${topCode.Cg.toFixed(3)} × Cp` : `${topCode.q.toFixed(3)} × Cp (external-pressure envelope)`, result: `p(windward) = ${topCode.windward.toFixed(3)} kPa · p(leeward) = ${topCode.leeward.toFixed(3)} kPa` },
     { title: 'Story force', equation: 'Fᵢ = (pwindward − pleeward)·Aprojected,i', substitution: `${stories.length} story bands · breadth ${breadth.toFixed(2)} m · direction ${input.angle}°`, result: `ΣF = ${stories.reduce((sum, row) => sum + Math.hypot(row.force[0], row.force[1]), 0).toFixed(2)} kN` },
   ];
+  if (topCode.dynamic) steps.splice(2, 0, {
+    title: 'Dynamic gust factor', equation: 'Cg = 1 + gp·(σ/μ);  σ/μ = √[(K/CeH)(B+sF/βD)]',
+    substitution: `K ${topCode.dynamic.K.toFixed(2)} · CeH ${topCode.dynamic.CeH.toFixed(3)} · B ${topCode.dynamic.B.toFixed(3)} · s ${topCode.dynamic.s.toFixed(3)} · F ${topCode.dynamic.F.toFixed(3)} · βD ${topCode.dynamic.beta.toFixed(3)} · gp ${topCode.dynamic.peakFactor.toFixed(3)}`,
+    result: `Cg = ${topCode.dynamic.Cg.toFixed(3)}`,
+  });
+  let serviceability: WindCodeResult['serviceability'];
+  if (input.code === 'DPT-1311-50') {
+    const service = dptPlugin(input, top, H, breadth, 'service');
+    const strengthCoefficient = topCode.Iw * topCode.q * topCode.Cg;
+    const serviceCoefficient = service.Iw * service.q * service.Cg;
+    serviceability = { importanceFactor: 0.75, referenceSpeed: service.speed, referencePressure: service.q, gustFactor: service.Cg,
+      loadScale: serviceCoefficient / strengthCoefficient, deflectionLimit: H / 500,
+      source: 'มยผ. 1311-50 ข้อ 3.7 · โก่งตัวรวมที่ยอดอาคารไม่เกิน H/500 ภายใต้ Iw = 0.75' };
+  }
   const warnings: string[] = ['แรงออกแบบมาจากมาตรฐานที่เลือก; ผล CFD ใช้เพื่ออ้างอิง/ตรวจสอบเท่านั้น'];
   if (input.code === 'ASCE7-22') warnings.push('ตรวจสอบ basic wind speed, exposure, enclosure classification, topography และ GCpi กับตำแหน่งโครงการจริงก่อนออกแบบ');
   if (input.method === 'components-cladding') warnings.push('C&C แสดงแรงดันโซนผิว; การถ่ายแรงทั้งอาคารยังใช้ผลรวม MWFRS ที่ระดับชั้น');
-  return { caseId: windEngineCaseId(input.angle), input, geometry, referenceSpeed: topCode.speed, referencePressure: topCode.q, gustFactor: topCode.Cg, surfaces, stories, steps, warnings, designBasis: 'code' };
+  if (input.code === 'DPT-1311-50' && input.method === 'dynamic' && input.dampingRatio == null) warnings.push('วิธีพลศาสตร์ใช้ βD = 0.010 เป็นค่าเริ่มต้น; ยืนยันจากอาคารลักษณะใกล้เคียงตามข้อ 3.5');
+  return { caseId: windEngineCaseId(input.angle), input, geometry, referenceSpeed: topCode.speed, referencePressure: topCode.q, gustFactor: topCode.Cg, surfaces, stories, steps, warnings,
+    dynamic: topCode.dynamic, serviceability, designBasis: 'code' };
+}
+
+/** Linear-elastic H/500 serviceability check using the saved strength wind case scaled to DPT Iw=0.75 and service speed V50. */
+export function checkWindServiceDeflection(model: Model, result: WindCodeResult, analysis: AnalysisResult): WindDeflectionCheck | undefined {
+  const service = result.serviceability, loadResult = analysis.cases[result.caseId];
+  if (!service || !loadResult) return;
+  const theta = result.input.angle * Math.PI / 180, dx = Math.cos(theta), dy = Math.sin(theta);
+  const top = result.geometry.floors.at(-1)?.z;
+  if (top == null) return;
+  let topDeflectionStrength = 0;
+  model.nodes.forEach((node, index) => {
+    if (Math.abs(node.z - top) > 1e-5) return;
+    const projected = loadResult.disp[index * 6] * dx + loadResult.disp[index * 6 + 1] * dy;
+    topDeflectionStrength = Math.max(topDeflectionStrength, Math.abs(projected));
+  });
+  const topDeflectionService = topDeflectionStrength * service.loadScale;
+  const ratio = topDeflectionService / service.deflectionLimit;
+  return { caseId: result.caseId, topDeflectionStrength, topDeflectionService, limit: service.deflectionLimit,
+    ratio, passed: ratio <= 1 + 1e-9, importanceFactor: 0.75 };
 }
 
 export function windCodeLoads(model: Model, result: WindCodeResult): NodalLoad[] | undefined {

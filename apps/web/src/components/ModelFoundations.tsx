@@ -30,7 +30,7 @@ export default function ModelFoundations({ model, preferredNode, result, analysi
   const inputs = Object.fromEntries(fields.map(([key]) => [key, Number(draft[key] ?? values[key] ?? 0)])) as Omit<FoundationAssignment, 'node'>;
   const valid = node && Number.isInteger(inputs.count) && inputs.count >= 1 && inputs.count <= 9
     && fields.every(([key]) => Number.isFinite(inputs[key]) && (key === 'allowableUplift' ? inputs[key]! >= 0 : inputs[key]! > 0))
-    && (inputs.count === 1 || inputs.spacing >= inputs.diameter);
+    && (inputs.count === 1 || inputs.spacing >= 3 * inputs.diameter);
   const reaction = saved && result ? foundationReaction(model, result, node) : undefined;
   const weightFactor = Number(factor);
   const loads = saved && reaction && factor.trim() && Number.isFinite(weightFactor) && weightFactor >= 0
@@ -58,6 +58,7 @@ export default function ModelFoundations({ model, preferredNode, result, analysi
       {saved && <button className="btn" onClick={() => { onApply(node, null); setDraft({}); setMessage(''); }}>เอาฐานออก</button>}
     </div>
     {!analysis && <p className="warn">กด Run 3D ให้เสร็จก่อน จึงจะออกแบบฐานรากจาก service/strength reactions ได้</p>}
+    {inputs.count > 1 && inputs.spacing < 3 * inputs.diameter && <p className="err">กฎกระทรวงฐานราก พ.ศ. 2566 ข้อ 21 กำหนดระยะเข็มอย่างน้อย 3D = {fmt(3 * inputs.diameter)} ม.</p>}
     {message && <p className="dim">{message}</p>}
     {saved?.useInAnalysis && <p className="warn">รอบวิเคราะห์ปัจจุบันอาจเป็นผลก่อนบันทึก stiffness หากเพิ่งแก้ฐานรากให้กด Check Model และ Run 3D ใหม่</p>}
     {saved && !reaction && <p>เลือกกรณีหรือชุดโหลดที่มี reaction เพื่อดูแรงลงเข็ม</p>}

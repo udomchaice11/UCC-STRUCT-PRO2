@@ -27,8 +27,7 @@ export default function SeismicRegulation({ input = {}, modelHeight, modelStorie
   return <>
     <SelectField label="จังหวัดที่ตั้งอาคาร" value={input.province ?? ''} onChange={(province) => onChange({ ...input, province })} options={[
       { v: '', l: 'เลือกจังหวัด' },
-      ...SEISMIC_REGULATION_PROVINCES.map(({ province }) => ({ v: province, l: province })),
-      { v: 'other', l: 'จังหวัดอื่นนอกบริเวณที่ 1–3 ตามข้อ 3' },
+       ...SEISMIC_REGULATION_PROVINCES.map(({ province, zone }) => ({ v: province, l: `${province} · ${zone ? `บริเวณที่ ${zone}` : 'นอกบริเวณ 1–3'}` })),
     ]} />
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
       <label className="field">ความสูงจากพื้นดินถึงส่วนสูงสุด (ม.)<input className="input" type="number" min="0.01" step="any" value={input.height ?? ''}

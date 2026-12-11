@@ -137,6 +137,8 @@ export function designPileCap(inp: PileCapInput): PileCapResult {
     t = Math.round((t + 0.05) * 100) / 100;
   }
   const r = result!;
+  if (n > 1 && s + 1e-9 < 3 * inp.D) { r.status = 'fail'; notes.push(`กฎกระทรวงฐานราก พ.ศ. 2566 ข้อ 21: ระยะเข็ม ${s.toFixed(3)} ม. น้อยกว่า 3D = ${(3 * inp.D).toFixed(3)} ม.`); }
+  if ((inp.edge ?? Math.max(inp.D, 0.3)) + 1e-9 < 0.5 * inp.D) { r.status = 'fail'; notes.push('กฎกระทรวงฐานราก พ.ศ. 2566 ข้อ 22: ระยะหุ้มขอบเสาเข็มน้อยกว่า 0.5D'); }
   if (r.Rmax > inp.Pa) { r.status = 'fail'; notes.push(`เสาเข็มรับ ${r.Rmax.toFixed(0)} kN เกิน ${inp.Pa} kN ต่อต้น เพิ่มจำนวนเข็มหรือขนาด`); }
   if (r.Rmin < -(inp.Pt ?? 0)) { r.status = 'fail'; notes.push(`เสาเข็มถูกถอน ${(-r.Rmin).toFixed(0)} kN เกินแรงถอนที่ยอมให้`); }
   if (r.punch.Vu > r.punch.phiVc && n > 1) { r.status = 'fail'; notes.push('แรงเฉือนทะลุเกินกำลัง เพิ่มความหนา'); }

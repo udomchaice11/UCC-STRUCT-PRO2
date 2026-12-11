@@ -1,12 +1,13 @@
 // Ministerial Regulation B.E. 2564, clauses 3, 4 and 6 (Government Gazette 138/16 A).
 const zoneProvinces = {
+  0: 'กาฬสินธุ์ ขอนแก่น จันทบุรี ฉะเชิงเทรา ชลบุรี ชัยภูมิ ตราด นครนายก นครราชสีมา นราธิวาส บุรีรัมย์ ปราจีนบุรี ปัตตานี พัทลุง พิจิตร มหาสารคาม มุกดาหาร ยะลา ยโสธร ระยอง ร้อยเอ็ด ลพบุรี ศรีสะเกษ สกลนคร สระบุรี สระแก้ว สิงห์บุรี สุรินทร์ หนองบัวลำภู อำนาจเจริญ อุดรธานี อุบลราชธานี อ่างทอง เพชรบูรณ์'.split(' '),
   1: 'กระบี่ ชุมพร ตรัง นครพนม นครศรีธรรมราช บึงกาฬ ประจวบคีรีขันธ์ พิษณุโลก เพชรบุรี เลย สงขลา สตูล สุราษฎร์ธานี หนองคาย'.split(' '),
   2: 'กรุงเทพมหานคร กำแพงเพชร ชัยนาท นครปฐม นครสวรรค์ นนทบุรี ปทุมธานี พระนครศรีอยุธยา พังงา ภูเก็ต ระนอง ราชบุรี สมุทรปราการ สมุทรสงคราม สมุทรสาคร สุพรรณบุรี อุทัยธานี'.split(' '),
   3: 'กาญจนบุรี เชียงราย เชียงใหม่ ตาก น่าน พะเยา แพร่ แม่ฮ่องสอน ลำปาง ลำพูน สุโขทัย อุตรดิตถ์'.split(' '),
 };
-type Zone = keyof typeof zoneProvinces;
+export type SeismicRegulationZone = keyof typeof zoneProvinces;
 export const SEISMIC_REGULATION_PROVINCES = Object.entries(zoneProvinces).flatMap(([zone, provinces]) =>
-  provinces.map((province) => ({ province, zone: Number(zone) as Zone })),
+  provinces.map((province) => ({ province, zone: Number(zone) as SeismicRegulationZone })),
 ).sort((a, b) => a.province.localeCompare(b.province, 'th'));
 
 const always = { 1: 0, 3: 0 };

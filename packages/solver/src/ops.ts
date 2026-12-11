@@ -261,8 +261,8 @@ export function applyOps(base: Model, ops: Op[]): { model: Model; warnings: stri
         if (value && (!m.supports.some((support) => support.node === o.node && support.fix[2]) || value.node !== o.node
           || !Number.isInteger(value.count) || value.count < 1 || value.count > 9
           || [value.diameter, value.spacing, value.thickness, value.pileLength].some((number) => !Number.isFinite(number) || number <= 0)
-          || (value.count > 1 && value.spacing < value.diameter))) {
-          warnings.push(`ฐาน ${o.node}: ตรวจจุดรองรับ จำนวน ขนาด และระยะเข็ม`);
+          || (value.count > 1 && value.spacing < 3 * value.diameter))) {
+          warnings.push(`ฐาน ${o.node}: ตรวจจุดรองรับ จำนวน ขนาด และระยะเข็ม (กฎกระทรวงฐานราก พ.ศ. 2566 ข้อ 21 กำหนดอย่างน้อย 3D)`);
           break;
         }
         const foundations = (m.meta?.foundations ?? []).filter((cap) => cap.node !== o.node);

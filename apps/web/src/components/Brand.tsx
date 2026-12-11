@@ -1,6 +1,6 @@
 export const DEVELOPER_NAME = 'อุดมชัย ไชยยะ';
 export const APP_NAME = 'UCC STRUCT';
-export const APP_VERSION = '0.10.1';
+export const APP_VERSION = '0.10.2';
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (

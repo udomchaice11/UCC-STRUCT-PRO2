@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { Printer, X } from 'lucide-react';
 import {
-  CONCRETE_DESIGN_CODES, flexureAs, memberLength, phiMn,
+  CONCRETE_DESIGN_CODES, checkWindServiceDeflection, flexureAs, memberLength, phiMn,
   type AnalysisResult, type BeamDesign, type BuildingParams, type ColumnDesign, type DesignSummary, type FootingDesign, type LoadResult, type Model, type Op, type Status,
 } from '@udomstr/solver';
 import { fmt, ratioText } from '../lib/format';
@@ -290,6 +290,7 @@ export default function Report({ model, params, a, ds, ops, warnings, engineer, 
         <table><thead><tr><th>ผิว</th><th>โซน</th><th className="r">Cp</th><th className="r">p (kPa)</th><th className="r">พื้นที่ (m²)</th></tr></thead><tbody>{wind.surfaces.map((surface) => <tr key={surface.face}><td>{surface.face}</td><td>{surface.zone}</td><td className="r">{fmt(surface.cp, 2)}</td><td className="r">{fmt(surface.pressure, 3)}</td><td className="r">{fmt(surface.area, 2)}</td></tr>)}</tbody></table>
         <h3>แรงออกแบบที่ถ่ายสู่แต่ละชั้น</h3>
         <table><thead><tr><th>ชั้น</th><th className="r">z (m)</th><th className="r">p (kPa)</th><th className="r">Fx (kN)</th><th className="r">Fy (kN)</th><th className="r">Mz (kN·m)</th></tr></thead><tbody>{[...wind.stories].reverse().map((story) => <tr key={story.story}><td>{story.story}</td><td className="r">{fmt(story.z, 2)}</td><td className="r">{fmt(story.pressure, 3)}</td><td className="r">{fmt(story.force[0], 1)}</td><td className="r">{fmt(story.force[1], 1)}</td><td className="r">{fmt(story.torsion, 1)}</td></tr>)}</tbody></table>
+        {(() => { const check = checkWindServiceDeflection(model, wind, a); return check ? <p className={check.passed ? 'pass' : 'fail'}>มยผ. 1311-50 ข้อ 3.7 · โก่งตัวที่ยอดภายใต้ Iw = 0.75: {fmt(check.topDeflectionService * 1000, 2)} mm ≤ H/500 = {fmt(check.limit * 1000, 2)} mm · D/C {fmt(check.ratio, 3)} · {check.passed ? 'ผ่าน' : 'ไม่ผ่าน'}</p> : null; })()}
         {wind.warnings.map((warning) => <p key={warning}>{warning}</p>)}
       </section>)}
 
