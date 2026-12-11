@@ -1,0 +1,38 @@
+case_id,metric_id,program,program_version,actual_value,unit,notes
+portal,DRIFT_X_MM,SAP2000,,,mm,pending — awaiting results from the real program
+portal,BASE_MOMENT_KNM,SAP2000,,,kN·m,pending — awaiting results from the real program
+portal,TOP_MOMENT_KNM,SAP2000,,,kN·m,pending — awaiting results from the real program
+portal,DRIFT_X_MM,ETABS,,,mm,pending — awaiting results from the real program
+portal,BASE_MOMENT_KNM,ETABS,,,kN·m,pending — awaiting results from the real program
+portal,TOP_MOMENT_KNM,ETABS,,,kN·m,pending — awaiting results from the real program
+portal,DRIFT_X_MM,midas Gen,,,mm,pending — awaiting results from the real program
+portal,BASE_MOMENT_KNM,midas Gen,,,kN·m,pending — awaiting results from the real program
+portal,TOP_MOMENT_KNM,midas Gen,,,kN·m,pending — awaiting results from the real program
+continuous-beam,SUPPORT_B_M3_KNM,SAP2000,,,kN·m,pending — awaiting results from the real program
+continuous-beam,POSITIVE_M3_KNM,SAP2000,,,kN·m,pending — awaiting results from the real program
+continuous-beam,REACTION_A_KN,SAP2000,,,kN,pending — awaiting results from the real program
+continuous-beam,REACTION_B_KN,SAP2000,,,kN,pending — awaiting results from the real program
+continuous-beam,SUPPORT_B_M3_KNM,ETABS,,,kN·m,pending — awaiting results from the real program
+continuous-beam,POSITIVE_M3_KNM,ETABS,,,kN·m,pending — awaiting results from the real program
+continuous-beam,REACTION_A_KN,ETABS,,,kN,pending — awaiting results from the real program
+continuous-beam,REACTION_B_KN,ETABS,,,kN,pending — awaiting results from the real program
+continuous-beam,SUPPORT_B_M3_KNM,midas Gen,,,kN·m,pending — awaiting results from the real program
+continuous-beam,POSITIVE_M3_KNM,midas Gen,,,kN·m,pending — awaiting results from the real program
+continuous-beam,REACTION_A_KN,midas Gen,,,kN,pending — awaiting results from the real program
+continuous-beam,REACTION_B_KN,midas Gen,,,kN,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_1_S,SAP2000,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_2_S,SAP2000,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_3_S,SAP2000,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_1_S,ETABS,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_2_S,ETABS,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_3_S,ETABS,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_1_S,midas Gen,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_2_S,midas Gen,,,s,pending — awaiting results from the real program
+shear-building-modal,PERIOD_MODE_3_S,midas Gen,,,s,pending — awaiting results from the real program
+timoshenko-plate,CENTER_DEFLECTION_MM,SAFE,,,mm,pending — awaiting results from the real program
+aisc-pdelta,B2,SAP2000,,,-,pending — awaiting results from the real program
+aisc-pdelta,SECOND_ORDER_DRIFT_MM,SAP2000,,,mm,pending — awaiting results from the real program
+aisc-pdelta,B2,ETABS,,,-,pending — awaiting results from the real program
+aisc-pdelta,SECOND_ORDER_DRIFT_MM,ETABS,,,mm,pending — awaiting results from the real program
+aisc-pdelta,B2,midas Gen,,,-,pending — awaiting results from the real program
+aisc-pdelta,SECOND_ORDER_DRIFT_MM,midas Gen,,,mm,pending — awaiting results from the real program

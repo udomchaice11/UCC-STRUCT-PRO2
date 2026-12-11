@@ -1,0 +1,72 @@
+File exported by UCC STRUCT for CSI SAFE - 2026-12-11
+
+TABLE:  "PROGRAM CONTROL"
+   ProgramName="SAFE 2016"   Version=16.0.0   ProgLevel="Post Tensioning"   CurrUnits="KN, m, C"   ModelDatum=0
+
+TABLE:  "ADVANCED MODELING OPTIONS"
+   2DOnly=No   RigDiaTop=No   NoOffsets=No
+
+TABLE:  "AUTOMATIC SLAB MESH OPTIONS"
+   MeshOpt=None   Localize=No   Merge=Yes   MaxSize=1.5
+
+TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+   Material=C30   Type=Concrete   Grade=C30
+
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=C30   UnitWeight=24   UnitMass=2.447318911   E=25742960   U=0.2   A=0.0000099
+
+TABLE:  "MATERIAL PROPERTIES 03 - CONCRETE"
+   Material=C30   Fc=30000   LtWtConc=No
+
+TABLE:  "OBJECT GEOMETRY - POINT COORDINATES"
+   Point=1   GlobalX=0   GlobalY=0   GlobalZ=0   SpecialPt=Yes
+   Point=2   GlobalX=6   GlobalY=0   GlobalZ=0   SpecialPt=Yes
+   Point=3   GlobalX=6   GlobalY=6   GlobalZ=0   SpecialPt=Yes
+   Point=4   GlobalX=0   GlobalY=6   GlobalZ=0   SpecialPt=Yes
+
+TABLE:  "SLAB PROPERTIES 01 - GENERAL"
+   SlabProp=S1-250   SlabType=Slab   AnalysisType=Shell-Thick   Material=C30
+
+TABLE:  "SLAB PROPERTIES 02 - SOLID SLABS"
+   SlabProp=S1-250   Thickness=0.25   Type=Slab
+
+TABLE:  "OBJECT GEOMETRY - AREAS 01 - GENERAL"
+   Area=SLAB1   AreaType=Slab   NumPoints=4   Point1=1   Point2=2   Point3=3   Point4=4
+
+TABLE:  "SLAB PROPERTY ASSIGNMENTS"
+   Area=SLAB1   SlabProp=S1-250
+
+TABLE:  "POINT RESTRAINT ASSIGNMENTS"
+   Point=1   U1=Yes   U2=Yes   U3=No   R1=Yes   R2=Yes   R3=Yes
+   Point=2   U1=Yes   U2=Yes   U3=No   R1=Yes   R2=Yes   R3=Yes
+   Point=3   U1=Yes   U2=Yes   U3=No   R1=Yes   R2=Yes   R3=Yes
+   Point=4   U1=Yes   U2=Yes   U3=No   R1=Yes   R2=Yes   R3=Yes
+
+TABLE:  "SPRING PROPERTIES - POINT"
+   SpringProp=UCC-SPR-1   U1=0   U2=0   U3=90000   R1=0   R2=0   R3=0
+   SpringProp=UCC-SPR-2   U1=0   U2=0   U3=90000   R1=0   R2=0   R3=0
+   SpringProp=UCC-SPR-3   U1=0   U2=0   U3=90000   R1=0   R2=0   R3=0
+   SpringProp=UCC-SPR-4   U1=0   U2=0   U3=90000   R1=0   R2=0   R3=0
+
+TABLE:  "POINT SPRING ASSIGNMENTS"
+   Point=1   SpringProp=UCC-SPR-1
+   Point=2   SpringProp=UCC-SPR-2
+   Point=3   SpringProp=UCC-SPR-3
+   Point=4   SpringProp=UCC-SPR-4
+
+TABLE:  "LOAD PATTERNS"
+   LoadPat=SDL   Type="Super Dead"   SelfWtMult=0
+
+TABLE:  "LOAD CASES 01 - GENERAL"
+   LoadCase=SDL   Type="Linear Static"   DesignType="Super Dead"
+
+TABLE:  "LOAD CASES 06 - LOADS APPLIED"
+   LoadCase=SDL   LoadType="Load pattern"   LoadName=SDL   LoadSF=1
+
+TABLE:  "LOAD ASSIGNMENTS - SURFACE LOADS"
+   Area=SLAB1   LoadPat=SDL   Direction=Gravity   Load=10
+
+TABLE:  "LOAD COMBINATIONS"
+   Combo=S1   ComboType="Linear Add"   LoadName=SDL   SF=1   Design=Service
+
+END TABLE DATA

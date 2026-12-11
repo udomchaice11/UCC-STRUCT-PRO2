@@ -1,0 +1,63 @@
+; midas Gen text file exported by UCC STRUCT 2026-12-11 - UCC connectivity benchmark - portal
+*VERSION
+   8.9.1
+
+*UNIT    ; Unit System
+; FORCE, LENGTH, HEAT, TEMPER
+   KN, M, KJ, C
+
+*NODE    ; Nodes
+; iNO, X, Y, Z
+   1, 0, 0, 0
+   2, 0, 0, 3.5
+   3, 6, 0, 3.5
+   4, 6, 0, 0
+
+*ELEMENT    ; Elements
+; iEL, TYPE, iMAT, iPRO, iN1, iN2, ANGLE, iSUB
+   1, BEAM, 1, 1, 1, 2, 0, 0
+   2, BEAM, 1, 2, 2, 3, 0, 0
+   3, BEAM, 1, 1, 4, 3, 0, 0
+
+*MATERIAL    ; Material
+; iMAT, TYPE, MNAME, SPHEAT, HEATCO, [DATA1]   ; [DATA1] : 2, ELAST, POISN, THERMAL, DEN, MASS
+   1, USER, C30, 0, 0, 2, 25742960, 0.2, 1e-05, 24, 2.447318911
+
+*SECTION    ; Section
+; iSEC, TYPE, SNAME, OFFSET, SHAPE, [DATA]   ; [DATA] : 2, D1(H), D2(B), ...
+   1, DBUSER, R400x400, CC, SB, 2, 0.4, 0.4, 0, 0, 0, 0, 0, 0, 0, 0
+   2, DBUSER, R300x600, CC, SB, 2, 0.6, 0.3, 0, 0, 0, 0, 0, 0, 0, 0
+
+*CONSTRAINT    ; Supports
+; NODE_LIST, CONST(Dx,Dy,Dz,Rx,Ry,Rz), GROUP
+   1, 111111, 
+   4, 111111, 
+
+*STLDCASE    ; Static Load Cases
+; LCNAME, LCTYPE, DESC
+   DL, D, Dead
+   WX, W, Wind X
+
+*USE-STLD, DL
+
+*SELFWEIGHT    ; Self Weight
+; X, Y, Z, GROUP
+   0, 0, -1, 
+
+*BEAMLOAD    ; Element Beam Loads
+; ELEM_LIST, CMD, TYPE, DIR, bPROJ, D1, P1, D2, P2, D3, P3, D4, P4, GROUP
+   2, BEAM, UNILOAD, GZ, NO, 0, -12, 1, -12, 0, 0, 0, 0, 
+
+*USE-STLD, WX
+
+*CONLOAD    ; Nodal Loads
+; NODE_LIST, FX, FY, FZ, MX, MY, MZ, GROUP
+   2, 50, 0, 0, 0, 0, 0, 
+
+*LOADCOMB    ; Combinations
+; NAME=NAME, KIND, iTYPE, DESC
+;      ANAL1, LCNAME1, FACT1, ...
+   NAME=U1, CONC, 0, 1.2D+1.0W
+        ST, DL, 1.2, ST, WX, 1
+
+*ENDDATA

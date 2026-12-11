@@ -1,0 +1,170 @@
+{
+  "version": 1,
+  "name": "UCC connectivity benchmark - portal",
+  "units": "kN-m",
+  "nodes": [
+    {
+      "id": "A",
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": "B",
+      "x": 0,
+      "y": 0,
+      "z": 3.5
+    },
+    {
+      "id": "C",
+      "x": 6,
+      "y": 0,
+      "z": 3.5
+    },
+    {
+      "id": "D",
+      "x": 6,
+      "y": 0,
+      "z": 0
+    }
+  ],
+  "members": [
+    {
+      "id": "COL-L",
+      "i": "A",
+      "j": "B",
+      "section": "R400x400",
+      "material": "C30",
+      "kind": "column"
+    },
+    {
+      "id": "BEAM",
+      "i": "B",
+      "j": "C",
+      "section": "R300x600",
+      "material": "C30",
+      "kind": "beam"
+    },
+    {
+      "id": "COL-R",
+      "i": "D",
+      "j": "C",
+      "section": "R400x400",
+      "material": "C30",
+      "kind": "column"
+    }
+  ],
+  "materials": [
+    {
+      "id": "C30",
+      "name": "Concrete C30",
+      "E": 25742960,
+      "G": 10726233.333333,
+      "gamma": 24,
+      "fc": 30,
+      "fy": 400,
+      "fys": 240
+    }
+  ],
+  "sections": [
+    {
+      "id": "R400x400",
+      "name": "400x400",
+      "A": 0.16,
+      "I33": 0.002133333333,
+      "I22": 0.002133333333,
+      "J": 0.003605333333,
+      "shape": {
+        "kind": "rect",
+        "b": 0.4,
+        "h": 0.4
+      }
+    },
+    {
+      "id": "R300x600",
+      "name": "300x600",
+      "A": 0.18,
+      "I33": 0.0054,
+      "I22": 0.00135,
+      "J": 0.003708,
+      "shape": {
+        "kind": "rect",
+        "b": 0.3,
+        "h": 0.6
+      }
+    }
+  ],
+  "supports": [
+    {
+      "node": "A",
+      "fix": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": "D",
+      "fix": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "DL",
+      "name": "Dead",
+      "kind": "dead",
+      "selfWeight": 1
+    },
+    {
+      "id": "WX",
+      "name": "Wind X",
+      "kind": "wind"
+    }
+  ],
+  "nodalLoads": [
+    {
+      "case": "WX",
+      "node": "B",
+      "F": [
+        50,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "memberLoads": [
+    {
+      "case": "DL",
+      "member": "BEAM",
+      "dir": "GZ",
+      "w": -12
+    }
+  ],
+  "combos": [
+    {
+      "id": "U1",
+      "name": "1.2D+1.0W",
+      "factors": {
+        "DL": 1.2,
+        "WX": 1
+      },
+      "kind": "strength"
+    }
+  ],
+  "analysis": {
+    "dim": "3D"
+  }
+}

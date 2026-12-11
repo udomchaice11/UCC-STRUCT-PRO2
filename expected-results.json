@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "suite": "UCC STRUCT Phase 5 Verification",
+  "uccVersion": "0.8.0",
+  "theoryStatus": "passed",
+  "externalComparisonsStatus": "pending — awaiting results from the real programs",
+  "externalTemplate": "actual-results-template.csv",
+  "cases": [
+    {
+      "id": "portal",
+      "title": "โครงข้อแข็ง portal ฐานยึดแน่น รับแรงด้านข้าง",
+      "reference": "Slope-deflection (ไม่คิดการหดตัวตามแกน)",
+      "tolerancePercent": 0.01,
+      "programsPending": [
+        "SAP2000",
+        "ETABS",
+        "midas Gen"
+      ],
+      "items": [
+        {
+          "label": "การเคลื่อนที่ด้านข้าง",
+          "unit": "mm",
+          "theory": 1.1027520576131689,
+          "ucc": 1.102755778087779,
+          "differencePercent": 0.0003373808812673671,
+          "passed": true
+        },
+        {
+          "label": "โมเมนต์ที่ฐานเสา",
+          "unit": "kN·m",
+          "theory": 53.472222222222236,
+          "ucc": 53.47235968237463,
+          "differencePercent": 0.0002570683369463217,
+          "passed": true
+        },
+        {
+          "label": "โมเมนต์ที่หัวเสา",
+          "unit": "kN·m",
+          "theory": 34.027777777777786,
+          "ucc": 34.02780669119001,
+          "differencePercent": 0.00008497002775640086,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "continuous-beam",
+      "title": "คานต่อเนื่องสองช่วงเท่ากัน รับ UDL ทุกช่วง",
+      "reference": "Clapeyron three-moment: MB = −wL²/8, RA = RC = 3wL/8, RB = 5wL/4",
+      "tolerancePercent": 0.01,
+      "programsPending": [
+        "SAP2000",
+        "ETABS",
+        "midas Gen"
+      ],
+      "items": [
+        {
+          "label": "โมเมนต์เหนือจุดรองรับกลาง",
+          "unit": "kN·m",
+          "theory": -54,
+          "ucc": -53.99999999999994,
+          "differencePercent": 1.0526559048297779e-13,
+          "passed": true
+        },
+        {
+          "label": "โมเมนต์บวกสูงสุดช่วงซ้าย",
+          "unit": "kN·m",
+          "theory": 30.375,
+          "ucc": 30.375000000000007,
+          "differencePercent": 2.3392353440661735e-14,
+          "passed": true
+        },
+        {
+          "label": "แรงปฏิกิริยาปลาย A",
+          "unit": "kN",
+          "theory": 27,
+          "ucc": 27.000000000000007,
+          "differencePercent": 2.6316397620744448e-14,
+          "passed": true
+        },
+        {
+          "label": "แรงปฏิกิริยากลาง B",
+          "unit": "kN",
+          "theory": 90,
+          "ucc": 90,
+          "differencePercent": 0,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "shear-building-modal",
+      "title": "Modal ของอาคาร shear building 3 ชั้น",
+      "reference": "ωj² = 2k/m[1 − cos((2j−1)π/(2n+1))], n = 3",
+      "tolerancePercent": 0.00009999999999999999,
+      "programsPending": [
+        "SAP2000",
+        "ETABS",
+        "midas Gen"
+      ],
+      "items": [
+        {
+          "label": "คาบธรรมชาติ Mode 1",
+          "unit": "s",
+          "theory": 0.576372661825002,
+          "ucc": 0.576372661824977,
+          "differencePercent": 4.334004665483326e-12,
+          "passed": true
+        },
+        {
+          "label": "คาบธรรมชาติ Mode 2",
+          "unit": "s",
+          "theory": 0.20570502137137703,
+          "ucc": 0.20570502136930366,
+          "differencePercent": 1.0079332241092272e-9,
+          "passed": true
+        },
+        {
+          "label": "คาบธรรมชาติ Mode 3",
+          "unit": "s",
+          "theory": 0.14235229161112065,
+          "ucc": 0.14235229161180812,
+          "differencePercent": 4.829411909304355e-10,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "timoshenko-plate",
+      "title": "แผ่นสี่เหลี่ยมจัตุรัสรองรับอย่างง่าย รับแรงดันสม่ำเสมอ",
+      "reference": "Timoshenko/Mindlin Navier series: flexural term 1/(Dk⁴) + shear term 1/(κGtk²), κ = 5/6",
+      "tolerancePercent": 5,
+      "programsPending": [
+        "SAFE"
+      ],
+      "items": [
+        {
+          "label": "ระยะแอ่นกลางแผ่น (256 shell)",
+          "unit": "mm",
+          "theory": 0.5048398643665543,
+          "ucc": 0.5289275257781545,
+          "differencePercent": 4.771346938266084,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "aisc-pdelta",
+      "title": "AISC story P-Δ amplification ของ portal หนึ่งชั้น",
+      "reference": "AISC 360 Appendix 8: B2 = 1/[1 − ΣP·Δ1/(H·h)] (α = RM = 1)",
+      "tolerancePercent": 2,
+      "programsPending": [
+        "SAP2000",
+        "ETABS",
+        "midas Gen"
+      ],
+      "items": [
+        {
+          "label": "ตัวคูณ B2",
+          "unit": "-",
+          "theory": 1.0676644011010405,
+          "ucc": 1.0819109438406627,
+          "differencePercent": 1.3343652485678283,
+          "passed": true
+        },
+        {
+          "label": "story drift ลำดับสอง",
+          "unit": "mm",
+          "theory": 1.804384029361084,
+          "ucc": 1.828461102799586,
+          "differencePercent": 1.33436524856782,
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

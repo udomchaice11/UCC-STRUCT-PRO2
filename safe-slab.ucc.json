@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "name": "UCC connectivity benchmark - SAFE slab",
+  "units": "kN-m",
+  "nodes": [
+    {
+      "id": "P1",
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": "P2",
+      "x": 6,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": "P3",
+      "x": 6,
+      "y": 6,
+      "z": 0
+    },
+    {
+      "id": "P4",
+      "x": 0,
+      "y": 6,
+      "z": 0
+    }
+  ],
+  "members": [],
+  "shells": [
+    {
+      "id": "SLAB1",
+      "nodes": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "material": "C30",
+      "thickness": 0.25,
+      "kind": "slab",
+      "sourcePanel": "SLAB1",
+      "selfWeight": false
+    }
+  ],
+  "materials": [
+    {
+      "id": "C30",
+      "name": "Concrete C30",
+      "E": 25742960,
+      "G": 10726233.333333,
+      "gamma": 24,
+      "fc": 30,
+      "fy": 400,
+      "fys": 240
+    }
+  ],
+  "sections": [],
+  "supports": [
+    {
+      "node": "P1",
+      "fix": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": "P2",
+      "fix": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": "P3",
+      "fix": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": "P4",
+      "fix": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "springs": [
+    {
+      "node": "P1",
+      "kind": "winkler",
+      "k": [
+        0,
+        0,
+        90000,
+        0,
+        0,
+        0
+      ],
+      "note": "ks=10,000 kN/m3 × 9 m2 tributary"
+    },
+    {
+      "node": "P2",
+      "kind": "winkler",
+      "k": [
+        0,
+        0,
+        90000,
+        0,
+        0,
+        0
+      ],
+      "note": "ks=10,000 kN/m3 × 9 m2 tributary"
+    },
+    {
+      "node": "P3",
+      "kind": "winkler",
+      "k": [
+        0,
+        0,
+        90000,
+        0,
+        0,
+        0
+      ],
+      "note": "ks=10,000 kN/m3 × 9 m2 tributary"
+    },
+    {
+      "node": "P4",
+      "kind": "winkler",
+      "k": [
+        0,
+        0,
+        90000,
+        0,
+        0,
+        0
+      ],
+      "note": "ks=10,000 kN/m3 × 9 m2 tributary"
+    }
+  ],
+  "cases": [
+    {
+      "id": "SDL",
+      "name": "Uniform surface load",
+      "kind": "superdead"
+    }
+  ],
+  "nodalLoads": [],
+  "memberLoads": [],
+  "shellLoads": [
+    {
+      "case": "SDL",
+      "shell": "SLAB1",
+      "q": [
+        0,
+        0,
+        -10
+      ],
+      "src": "SLAB1",
+      "kind": "area"
+    }
+  ],
+  "combos": [
+    {
+      "id": "S1",
+      "name": "Service",
+      "factors": {
+        "SDL": 1
+      },
+      "kind": "service"
+    }
+  ],
+  "analysis": {
+    "dim": "3D"
+  },
+  "meta": {
+    "mode": "general",
+    "slabs": [
+      {
+        "id": "SLAB1",
+        "story": "Datum",
+        "x0": 0,
+        "y0": 0,
+        "x1": 6,
+        "y1": 6,
+        "z": 0,
+        "type": "two-way",
+        "thickness": 0.25,
+        "dead": 0,
+        "live": 0,
+        "continuous": [
+          false,
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  }
+}

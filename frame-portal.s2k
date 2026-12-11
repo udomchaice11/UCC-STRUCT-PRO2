@@ -1,0 +1,64 @@
+File exported by UCC STRUCT for SAP2000 - 2026-12-11
+
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   Version=24.0.0   CurrUnits="KN, m, C"   ConcCode="ACI 318-19"   RegionName=Thailand
+
+TABLE:  "ACTIVE DEGREES OF FREEDOM"
+   UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes
+
+TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+   Material=C30   Type=Concrete   SymType=Isotropic   TempDepend=No   Notes="fc 30 MPa"
+
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=C30   UnitWeight=24   UnitMass=2.447318911   E1=25742960   G12=10726233.333333   U12=0.2   A1=0.0000099
+
+TABLE:  "MATERIAL PROPERTIES 03B - CONCRETE DATA"
+   Material=C30   Fc=30000   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.002   SCap=0.005
+
+TABLE:  "FRAME SECTION PROPERTIES 01 - GENERAL"
+   SectionName=R400x400   Material=C30   Shape=Rectangular   t3=0.4   t2=0.4   Area=0.16   TorsConst=0.003605333   I33=0.002133333   I22=0.002133333   AS2=0.133333333   AS3=0.133333333   ConcCol=Yes   ConcBeam=No   AMod=1   A2Mod=1   A3Mod=1   JMod=1   I2Mod=1   I3Mod=1   MMod=1   WMod=1   Notes=400x400
+   SectionName=R300x600   Material=C30   Shape=Rectangular   t3=0.6   t2=0.3   Area=0.18   TorsConst=0.003708   I33=0.0054   I22=0.00135   AS2=0.15   AS3=0.15   ConcCol=No   ConcBeam=Yes   AMod=1   A2Mod=1   A3Mod=1   JMod=1   I2Mod=1   I3Mod=1   MMod=1   WMod=1   Notes=300x600
+
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0   SpecialJt=No   GlobalX=0   GlobalY=0   GlobalZ=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=3.5   SpecialJt=No   GlobalX=0   GlobalY=0   GlobalZ=3.5
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=0   Z=3.5   SpecialJt=No   GlobalX=6   GlobalY=0   GlobalZ=3.5
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=0   Z=0   SpecialJt=No   GlobalX=6   GlobalY=0   GlobalZ=0
+
+TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+   Joint=1   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+   Joint=4   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=1   JointI=1   JointJ=2   IsCurved=No
+   Frame=2   JointI=2   JointJ=3   IsCurved=No
+   Frame=3   JointI=4   JointJ=3   IsCurved=No
+
+TABLE:  "FRAME SECTION ASSIGNMENTS"
+   Frame=1   SectionType=Rectangular   AutoSelect=N.A.   AnalSect=R400x400   DesignSect=R400x400   MatProp=Default
+   Frame=2   SectionType=Rectangular   AutoSelect=N.A.   AnalSect=R300x600   DesignSect=R300x600   MatProp=Default
+   Frame=3   SectionType=Rectangular   AutoSelect=N.A.   AnalSect=R400x400   DesignSect=R400x400   MatProp=Default
+
+TABLE:  "LOAD PATTERN DEFINITIONS"
+   LoadPat=DL   DesignType=Dead   SelfWtMult=1
+   LoadPat=WX   DesignType=Wind   SelfWtMult=0
+
+TABLE:  "LOAD CASE DEFINITIONS"
+   Case=DL   Type=LinStatic   InitialCond=Zero   DesignType=Dead   RunCase=Yes
+   Case=WX   Type=LinStatic   InitialCond=Zero   DesignType=Wind   RunCase=Yes
+
+TABLE:  "CASE - STATIC 1 - LOAD ASSIGNMENTS"
+   Case=DL   LoadType="Load pattern"   LoadName=DL   LoadSF=1
+   Case=WX   LoadType="Load pattern"   LoadName=WX   LoadSF=1
+
+TABLE:  "JOINT LOADS - FORCE"
+   Joint=2   LoadPat=WX   CoordSys=GLOBAL   F1=50   F2=0   F3=0   M1=0   M2=0   M3=0
+
+TABLE:  "FRAME LOADS - DISTRIBUTED"
+   Frame=2   LoadPat=DL   CoordSys=GLOBAL   Type=Force   Dir=Gravity   DistType=RelDist   RelDistA=0   RelDistB=1   FOverLA=12   FOverLB=12
+
+TABLE:  "COMBINATION DEFINITIONS"
+   ComboName=U1   ComboType="Linear Add"   AutoDesign=No   CaseName=DL   ScaleFactor=1.2   SteelDesign=None   ConcDesign=Strength   AlumDesign=None   ColdDesign=None
+   ComboName=U1   CaseName=WX   ScaleFactor=1
+
+END TABLE DATA
