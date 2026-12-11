@@ -2,7 +2,7 @@
   // UCC STRUCT Worker: /api/* plus the web app from static assets.
   // Cloudflare › Workers & Pages › Create › Import a repository: leave the build command empty and keep the deploy command "npx wrangler deploy".
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ucc-struct",
+  "name": "ucc-struct-pro2",
   "main": "apps/api/src/index.ts",
   "compatibility_date": "2025-09-01",
   // wrangler deploy builds the web app first

@@ -27,9 +27,9 @@ export default function ModelFoundations({ model, preferredNode, result, analysi
     ['pileAxialStiffness', 'Axial stiffness/ต้น (kN/m)'], ['pileLateralStiffness', 'Lateral stiffness/ต้น (kN/m)'],
     ['fc', "f'c ฐานราก (MPa)"], ['fy', 'fy เหล็กเสริม (MPa)'], ['columnX', 'ขนาดเสา X (m)'], ['columnY', 'ขนาดเสา Y (m)'],
   ] as const;
-  const inputs = Object.fromEntries(fields.map(([key]) => [key, Number(draft[key] ?? values[key] ?? 0)])) as Omit<FoundationAssignment, 'node'>;
+  const inputs = Object.fromEntries(fields.map(([key]) => [key, Number(draft[key] ?? values[key] ?? 0)])) as Record<(typeof fields)[number][0], number>;
   const valid = node && Number.isInteger(inputs.count) && inputs.count >= 1 && inputs.count <= 9
-    && fields.every(([key]) => Number.isFinite(inputs[key]) && (key === 'allowableUplift' ? inputs[key]! >= 0 : inputs[key]! > 0))
+    && fields.every(([key]) => Number.isFinite(inputs[key]) && (key === 'allowableUplift' ? inputs[key] >= 0 : inputs[key] > 0))
     && (inputs.count === 1 || inputs.spacing >= 3 * inputs.diameter);
   const reaction = saved && result ? foundationReaction(model, result, node) : undefined;
   const weightFactor = Number(factor);

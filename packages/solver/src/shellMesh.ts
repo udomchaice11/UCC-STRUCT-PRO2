@@ -1,6 +1,6 @@
 import { PT_FINAL_CASE, PT_LEGACY_CASE, PT_TRANSFER_CASE, ptTendonForces } from './ptLosses';
 import { slabLoadForCase } from './slabs';
-import type { LoadResult, Model, NodalLoad, ShellElementDef, ShellLoad, SlabPanel } from './types';
+import type { LoadResult, Model, NodalLoad, ShellElementDef, SlabPanel } from './types';
 
 export interface ShellMeshOptions {
   maxSize?: number;

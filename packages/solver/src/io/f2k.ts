@@ -23,15 +23,6 @@ function table(tables: Map<string, Row[]>, ...names: string[]) {
   return [];
 }
 
-function polygonArea(nodes: { x: number; y: number; z: number }[]) {
-  if (nodes.length < 3) return 0;
-  let ax = 0, ay = 0, az = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const a = nodes[i], b = nodes[(i + 1) % nodes.length];
-    ax += a.y * b.z - a.z * b.y; ay += a.z * b.x - a.x * b.z; az += a.x * b.y - a.y * b.x;
-  }
-  return 0.5 * Math.hypot(ax, ay, az);
-}
 
 /** Read SAFE 14-20 text database files. Values are converted to UCC's kN-m convention. */
 export function readF2K(text: string, fileName = 'SAFE'): ImportResult {

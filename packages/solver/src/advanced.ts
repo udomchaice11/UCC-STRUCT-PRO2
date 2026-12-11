@@ -68,7 +68,6 @@ export interface ModalSystem {
 }
 
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += a[i] * b[i]; return sum; };
-const norm2 = (a: ArrayLike<number>) => Math.sqrt(Math.max(0, dot(a, a)));
 
 function modalVectors(system: ModalSystem) {
   const { map, nodeMass, stiffness } = system;
@@ -94,7 +93,7 @@ function modalVectors(system: ModalSystem) {
 
 /** Deterministic inverse subspace iteration for the lowest flexible modes. */
 export function solveModes(system: ModalSystem, requested: number, tolerance = 1e-7, maxIterations = 80): ModalAnalysisResult {
-  const { stiffness: K, map, ndof, nodeMass, progress } = system;
+  const { stiffness: K, map, ndof, progress } = system;
   const n = K.n;
   const count = Math.max(1, Math.min(requested, n, 60));
   const { multiplyMass, massDot, influence } = modalVectors(system);

@@ -1,4 +1,4 @@
-import type { LoadCase, Material, MemberDef, Model, NodeDef, Section, ShellElementDef, ShellLoad } from './types';
+import type { MemberDef, Model, ShellElementDef } from './types';
 
 export type RoofPreset = 'none' | 'rc-deck' | 'steel-gable' | 'steel-hip' | 'steel-shed';
 export type TrussPreset = 'pratt' | 'howe' | 'warren' | 'fink';
@@ -70,11 +70,6 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-7;
 const safe = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, '_');
 
-function rectSection(id: string, name: string, b: number, h: number): Section {
-  const a = Math.max(b, h), c = Math.min(b, h);
-  const beta = 1 / 3 - 0.21 * (c / a) * (1 - c ** 4 / (12 * a ** 4));
-  return { id, name, A: b * h, I33: b * h ** 3 / 12, I22: h * b ** 3 / 12, J: beta * a * c ** 3, shape: { kind: 'rect', b, h } };
-}
 
 function ensureSteel(model: Model) {
   if (!model.materials.some((item) => item.id === 'STEEL')) {
