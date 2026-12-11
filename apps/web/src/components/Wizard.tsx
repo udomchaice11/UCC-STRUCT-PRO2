@@ -113,7 +113,28 @@ export default function Wizard({ initial, onClose, onDone }: { initial: Building
                   <Toggle label="ฐานรากเสาเข็มตั้งต้น" checked={tpl.pileFoundation} onChange={(v) => setTpl('pileFoundation', v)} />
                 </div>
                 <NumField label="ถังน้ำบนดาดฟ้า" unit="m³ (0 = ไม่มี)" value={tpl.rooftopWaterTankM3} min={0} max={500} onChange={(v) => setTpl('rooftopWaterTankM3', v)} />
-                <p className="dim" style={{ margin: 0, fontSize: 13 }}>Helper ทุกชิ้นบันทึกที่มาใน Model Features; ค่าตั้งต้นเป็นเพียงจุดเริ่ม ต้องยืนยันตำแหน่ง หน้าตัด จุดต่อ แรงดิน/น้ำ และข้อมูลผู้ผลิต</p>
+                {tpl.roof.startsWith('steel-') && <>
+                  <h4 style={{ margin: '4px 0 0' }}>Wind uplift และจุดต่อหลังคา — ต้องกรอกจากงานจริง</h4>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
+                    <NumField label="Net roof uplift" unit="kPa" value={tpl.roofUpliftPressure} min={0} max={20} onChange={(v) => setTpl('roofUpliftPressure', v)} />
+                    <NumField label="กำลังจุดต่อรับแรงดึง" unit="kN/จุด" value={tpl.roofConnectionCapacity} min={0} max={1000} onChange={(v) => setTpl('roofConnectionCapacity', v)} />
+                  </div>
+                </>}
+                {(tpl.liftPit || tpl.undergroundWaterTank || tpl.retainingWall) && <>
+                  <h4 style={{ margin: '4px 0 0' }}>ดินและน้ำ — ไม่มีค่า default สำหรับออกแบบ</h4>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 10 }}>
+                    <NumField label="Ka" value={tpl.soilActiveCoefficient} min={0} max={2} onChange={(v) => setTpl('soilActiveCoefficient', v)} />
+                    <NumField label="หน่วยน้ำหนักดิน" unit="kN/m³" value={tpl.soilUnitWeight} min={0} max={40} onChange={(v) => setTpl('soilUnitWeight', v)} />
+                    <NumField label="Surcharge" unit="kPa" value={tpl.soilSurcharge} min={0} max={500} onChange={(v) => setTpl('soilSurcharge', v)} />
+                    <NumField label="ระดับน้ำเหนือฐาน" unit="m" value={tpl.waterDepth} min={0} max={30} onChange={(v) => setTpl('waterDepth', v)} />
+                    <NumField label="γ น้ำ" unit="kN/m³" value={tpl.waterUnitWeight} min={1} max={15} onChange={(v) => setTpl('waterUnitWeight', v)} />
+                    <NumField label="ความลึกบ่อลิฟต์" unit="m" value={tpl.liftPitDepth} min={0.5} max={15} onChange={(v) => setTpl('liftPitDepth', v)} />
+                    <NumField label="ความลึกถังใต้ดิน" unit="m" value={tpl.undergroundTankDepth} min={0.5} max={15} onChange={(v) => setTpl('undergroundTankDepth', v)} />
+                    <NumField label="ความสูงกำแพงกันดิน" unit="m" value={tpl.retainingWallHeight} min={0.5} max={15} onChange={(v) => setTpl('retainingWallHeight', v)} />
+                  </div>
+                  {(!(tpl.soilActiveCoefficient > 0) || !(tpl.soilUnitWeight > 0)) && <p className="err" style={{ margin: 0 }}>ยังไม่สร้างแรงดิน/น้ำจนกว่าจะกรอก Ka และหน่วยน้ำหนักดินจากรายงานปฐพี/ข้อมูลโครงการ</p>}
+                </>}
+                <p className="dim" style={{ margin: 0, fontSize: 13 }}>Helper ทุกชิ้นบันทึกที่มาใน Model Features; geometry สร้างได้ก่อน แต่แรงดิน น้ำ uplift และกำลังจุดต่อจะไม่เดาค่าให้</p>
               </>
             )}
             {step === 4 && (

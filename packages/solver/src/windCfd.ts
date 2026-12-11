@@ -1,7 +1,8 @@
 import type { Model, NodalLoad, NodeDef } from './types';
 
 export const CFD_WIND_DIRECTIONS = ['+X', '−X', '+Y', '−Y'] as const;
-export type CfdWindDirection = typeof CFD_WIND_DIRECTIONS[number];
+export const CFD_WIND_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
+export type CfdWindDirection = typeof CFD_WIND_DIRECTIONS[number] | number;
 export const CFD_WALLS = ['X−', 'X+', 'Y−', 'Y+'] as const;
 export const CFD_FACES = [...CFD_WALLS, 'Roof'] as const;
 type Wall = typeof CFD_WALLS[number];
@@ -42,7 +43,7 @@ export interface CfdWindSummary {
   dragChange: number;
   bands: { story: string; bottom: number; top: number; pressures: Record<Wall, number> }[];
   roofPressure: number;
-  levels: { story: string; z: number; forces: Record<Face, number> }[];
+  levels: { story: string; z: number; forces: Record<Face, number>; resultant?: [number, number, number] }[];
 }
 export interface CfdWindField {
   width: number; height: number; relativeZ: number;
@@ -91,7 +92,9 @@ export function cfdWindGeometry(model: Model, site: CfdSiteOptions = {}): CfdWin
   const floors = stories.filter((story) => nodes.some((node) => Math.abs(story.z - node.z) < tolerance))
     .map((story) => ({ story: story.name, z: story.z })).sort((a, b) => a.z - b.z);
   if (floors.length < 2 || floors.some((floor, index) => index > 0 && floor.z - floors[index - 1].z < tolerance)) return;
-  if (nodes.some((node) => node.z < floors[0].z - tolerance || node.z > floors[floors.length - 1].z + tolerance)) return;
+  if (nodes.some((node) => node.z < floors[0].z - tolerance)) return;
+  const maxNodeZ = Math.max(...nodes.map((node) => node.z));
+  if (maxNodeZ > floors.at(-1)!.z + tolerance) floors.push({ story: 'Roof geometry', z: maxNodeZ });
   const aboveBase = nodes.filter((node) => node.z > floors[0].z + tolerance);
   const minX = Math.min(...aboveBase.map((node) => node.x)), maxX = Math.max(...aboveBase.map((node) => node.x));
   const minY = Math.min(...aboveBase.map((node) => node.y)), maxY = Math.max(...aboveBase.map((node) => node.y));
@@ -107,7 +110,13 @@ export function cfdWindGeometry(model: Model, site: CfdSiteOptions = {}): CfdWin
   return { minX, maxX, minY, maxY, floors, footprint, contextBuildings, origin: site.origin, attribution: site.attribution };
 }
 
+export function cfdWindAngle(direction: CfdWindDirection): number {
+  if (typeof direction === 'number') return ((Math.round(direction / 15) * 15) % 360 + 360) % 360;
+  return direction === '+X' ? 0 : direction === '+Y' ? 90 : direction === '−X' ? 180 : 270;
+}
+
 export function cfdWindCaseId(direction: CfdWindDirection): string {
+  if (typeof direction === 'number') return `WCFD-${String(cfdWindAngle(direction)).padStart(3, '0')}`;
   return `WCFD-${direction[1]}${direction[0] === '+' ? 'P' : 'N'}`;
 }
 
@@ -133,6 +142,9 @@ const faceForces = (): Record<Face, number> => ({ 'X−': 0, 'X+': 0, 'Y−': 0,
 const normal: Record<Face, [number, number, number]> = { 'X−': [1, 0, 0], 'X+': [-1, 0, 0], 'Y−': [0, 1, 0], 'Y+': [0, -1, 0], Roof: [0, 0, -1] };
 
 export function cfdWindResultant(summary: CfdWindSummary) {
+  if (summary.levels.some((level) => level.resultant)) return summary.levels.reduce(([fx, fy, fz], level) => [
+    fx + (level.resultant?.[0] ?? 0), fy + (level.resultant?.[1] ?? 0), fz + (level.resultant?.[2] ?? 0),
+  ], [0, 0, 0]);
   return summary.levels.reduce(([fx, fy, fz], { forces }) => [
     fx + forces['X−'] - forces['X+'], fy + forces['Y−'] - forces['Y+'], fz - forces.Roof,
   ], [0, 0, 0]);
@@ -148,6 +160,12 @@ export function cfdWindLoads(model: Model, summary: CfdWindSummary): NodalLoad[]
     if (Math.abs(level.z - floor.z) >= tolerance || !CFD_FACES.every((face) => Number.isFinite(level.forces[face]))) return;
     const joints = nodes.filter((node) => Math.abs(level.z - node.z) < tolerance);
     if (!joints.length) return;
+    if (level.resultant) {
+      const share = 1 / joints.length;
+      for (const node of joints) loads.push({ case: cfdWindCaseId(summary.input.direction), node: node.id,
+        F: [level.resultant[0] * share, level.resultant[1] * share, level.resultant[2] * share, 0, 0, 0] });
+      continue;
+    }
     const vectors = new Map<string, NodalLoad['F']>();
     for (const face of CFD_FACES) {
       if (Math.abs(level.forces[face]) < 1e-10) continue;
@@ -205,10 +223,13 @@ const pointInPolygon = (point: CfdPoint, polygon: CfdPoint[]) => {
 };
 
 const flowPoint = (direction: CfdWindDirection, point: CfdPoint): CfdPoint => {
-  if (direction === '+X') return { x: point.x, y: point.y };
-  if (direction === '−X') return { x: -point.x, y: -point.y };
-  if (direction === '+Y') return { x: point.y, y: -point.x };
-  return { x: -point.y, y: point.x };
+  const theta = cfdWindAngle(direction) * Math.PI / 180, c = Math.cos(theta), s = Math.sin(theta);
+  return { x: c * point.x + s * point.y, y: -s * point.x + c * point.y };
+};
+
+const nearestCardinal = (direction: CfdWindDirection): typeof CFD_WIND_DIRECTIONS[number] => {
+  const index = Math.round(cfdWindAngle(direction) / 90) % 4;
+  return (['+X', '+Y', '−X', '−Y'] as const)[index];
 };
 
 interface LocalBuilding {
@@ -225,7 +246,8 @@ interface LocalBuilding {
  * Context buildings affect the flow field but only target-envelope pressure is transferred to the model.
  */
 export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, progress?: (fraction: number) => void): { summary: CfdWindSummary; field: CfdWindField } {
-  if (!(input.speed > 0 && input.speed <= 100 && input.density >= 0.8 && input.density <= 1.6) || !CFD_WIND_DIRECTIONS.includes(input.direction)) {
+  const validDirection = typeof input.direction === 'number' ? Number.isFinite(input.direction) : (CFD_WIND_DIRECTIONS as readonly string[]).includes(input.direction);
+  if (!(input.speed > 0 && input.speed <= 100 && input.density >= 0.8 && input.density <= 1.6) || !validDirection) {
     throw new Error('ตรวจความเร็วลม ความหนาแน่นอากาศ และทิศลม');
   }
   const floors = geometry.floors;
@@ -405,8 +427,9 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
     const mean = (rowPressure[a] * wa + rowPressure[b] * wb) / Math.max(wa + wb, 1);
     rowPressure[a] = mean; rowPressure[b] = mean;
   }
-  const levels = floors.map((floor) => ({ ...floor, forces: faceForces() }));
-  const walls = localWalls[input.direction];
+  const levels = floors.map((floor) => ({ ...floor, forces: faceForces(), resultant: [0, 0, 0] as [number, number, number] }));
+  const localLevel = floors.map(() => [0, 0, 0] as [number, number, number]);
+  const walls = localWalls[nearestCardinal(input.direction)];
   const bands = floors.slice(1).map((floor, i) => {
     const bottom = floors[i].z, top = floor.z;
     const pressures = { 'X−': 0, 'X+': 0, 'Y−': 0, 'Y+': 0 };
@@ -424,6 +447,9 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
         pressureWeights[wall] += faceCells * (high - low);
         levels[i].forces[wall] += force * (1 - upperWeight);
         levels[i + 1].forces[wall] += force * upperWeight;
+        const sign = side === 0 || side === 2 ? 1 : -1, component = side < 2 ? 0 : 1;
+        localLevel[i][component] += sign * force * (1 - upperWeight);
+        localLevel[i + 1][component] += sign * force * upperWeight;
       });
     }
     CFD_WALLS.forEach((wall) => { pressures[wall] /= Math.max(pressureWeights[wall], 1e-9); });
@@ -431,6 +457,9 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
   });
   const roofPressure = rowPressure[4 * bz];
   levels[levels.length - 1].forces.Roof = roofPressure * roofCells * spacing ** 2;
+  localLevel[localLevel.length - 1][2] = -levels[levels.length - 1].forces.Roof;
+  const theta = cfdWindAngle(input.direction) * Math.PI / 180, c = Math.cos(theta), s = Math.sin(theta);
+  levels.forEach((level, index) => { const [lx, ly, lz] = localLevel[index]; level.resultant = [c * lx - s * ly, s * lx + c * ly, lz]; });
   const meanA = firstDrag / Math.max(firstCount, 1), meanB = lastDrag / Math.max(lastCount, 1);
   const dragChange = Math.abs(meanA - meanB) / Math.max(Math.abs((meanA + meanB) / 2), 1e-9);
   const summary: CfdWindSummary = { input, geometry, mesh: [nx, ny, nz], bodyCells: [bx, by, bz], steps, sampled: sampleCount, dragChange, bands, roofPressure, levels };

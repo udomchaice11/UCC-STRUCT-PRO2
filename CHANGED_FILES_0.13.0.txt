@@ -1,0 +1,27 @@
+CHANGED FILES — UCC STRUCT 0.13.0
+
+Root
+- package.json
+- package-lock.json
+- README.md
+- UCC_STRUCT_0.13.0_CHANGELOG.md (new)
+- CHANGED_FILES_0.13.0.txt (new)
+
+Solver
+- packages/solver/src/advanced.ts
+- packages/solver/src/analyze.ts
+- packages/solver/src/buildingTemplates.ts
+- packages/solver/src/design.ts
+- packages/solver/src/index.ts
+- packages/solver/src/steelDesign.ts (new)
+- packages/solver/src/thai.ts
+- packages/solver/src/types.ts
+- packages/solver/src/windCfd.ts
+- packages/solver/src/windEngine.ts
+- packages/solver/test/v013.test.ts (new)
+
+Web
+- apps/web/src/components/WindCfd.tsx
+- apps/web/src/components/WindCodePanel.tsx
+- apps/web/src/components/Wizard.tsx
+- apps/web/src/pages/GeneralModule.tsx

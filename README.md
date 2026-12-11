@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.11.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.13.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -54,11 +54,13 @@ Create application › Upload your static files › ลาก `index.html` ก�
 
 ## มีอะไรบ้าง
 
-- **Wind Engine 0.11.0** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีอย่างละเอียดของ มยผ. รองรับภูมิประเทศ A/B/C, K = 0.08/0.10/0.14, คำนวณ Cg จากสมการ (3-4)–(3-11) ด้วยคาบ Modal/ความหน่วง และตรวจโก่งตัว H/500 ที่ Iw = 0.75; เพิ่มการคัดกรองอาคารสูง/ชะลูดและเกณฑ์ความเร่งยอด 0.15/0.25 m/s² ตามประกาศ พ.ศ. 2567 ข้อ 24; code design รองรับทิศทุก 15° ส่วน CFD D3Q19 รองรับ footprint รูปทรงอิสระแบบ extruded และอาคารข้างเคียงหลายหลัง โดยแรงออกแบบยังใช้ผล Code ส่วน CFD เป็น cross-check เท่านั้น
+- **Wind Engine 0.13.0** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีพลศาสตร์คำนวณ Cg ตามบท 3 และ CL′/FL/RL, CT′/FT/RT, nW/nT, across-wind acceleration และการรวมผลบท 4.5 ตามสมการ (4-1)–(4-21); code design และ CFD D3Q19 หมุนได้ทุก 15° ส่วน CFD ยังเป็น reference cross-check และรูปทรงหลังคา/อาคารขั้นบันไดยังใช้ aerodynamic envelope โดยประมาณ
+- **Data-gated underground helpers** lift pit, ถังใต้ดิน และกำแพงกันดินไม่เดา Ka/γsoil/surcharge/ระดับน้ำอีกต่อไป; geometry สร้างได้ แต่แรงดิน/น้ำจะถูกบล็อกและเตือนจนผู้ใช้กรอกค่าจากโครงการ
+- **AISC 360-22 (Partial)** โมดูล General ตรวจ tension/compression buckling และ H1 interaction ได้; flexure/shear จะขึ้น `blocked` จนกรอก Z/Aw และยืนยัน compactness, LTB และ web slenderness; connection design ยังต้องใช้ bolt/weld/plate จริง
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
-- **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shear และ P-Δ/P-δ แบบ iterative geometric stiffness
-- **Shell FEM Phase 2** element 4 จุดต่อแบบ membrane + Mindlin/MITC4 plate มี drilling DOF และต่อร่วมกับคาน/เสาโดยใช้จุดต่อเดียวกัน รองรับพื้น ผนัง และ core; mesh พื้นตามกริดอัตโนมัติและแบ่งละเอียดรอบหัวเสา
+- **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shearและกู้ member/shell force envelope ไปยัง design, และ P-Δ/P-δ แบบ iterative geometric stiffness
+- **Shell FEM Phase 2** element 4 จุดต่อแบบ membrane + Mindlin/MITC4 plate มี drilling DOF และต่อร่วมกับคาน/เสาโดยใช้จุดต่อเดียวกัน รองรับพื้น ผนัง และ core; mesh พื้นตามกริดอัตโนมัติและแบ่งละเอียดรอบหัวเสา; slab design ใช้ M11/M22 design-strip envelope และ punching ใช้ Q13/Q23 envelope เมื่อมีผล shell
 - **Concrete Design Phase 3** ตรวจความชะลูดเสาด้วย moment magnification ตาม ACI 318-19 6.6.4 หรือใช้ผล P-Δ ตาม ACI 6.7, ตรวจ drift และ stability coefficient θ ตาม มยผ. 1301/1302-61, ตรวจ strong column–weak beam, capacity-design shear และระยะปลอกเขตบานพับพลาสติก พร้อมรายการคำนวณ Input → equation → substituted values → result → criteria สำหรับทุกชิ้นส่วน
 - **File Connectivity Phase 4** อ่าน/เขียน SAFE `.f2k`/`.$sf` โดยตรง ครอบคลุม point, line, slab shell, restraint, point spring, load pattern/case, point/surface/line load และ load combination; สร้างชุด benchmark สำหรับเปิดเทียบใน SAP2000, ETABS, midas และ SAFE พร้อมค่าอ้างอิง/เกณฑ์คลาดเคลื่อน
 - **Verification Phase 5** ตรวจเทียบคำตอบทฤษฎีคานต่อเนื่อง portal frame, modal ของ shear building, แผ่น Timoshenko/Mindlin และ AISC P-Δ พร้อมแสดง % difference, เกณฑ์ผ่านรายกรณี และ Verification Manual PDF ใน Help; ผล SAP2000/ETABS/midas/SAFE ยังเป็น pending จนกว่าจะได้ผลจากโปรแกรมจริง

@@ -25,7 +25,7 @@ export const LIVE_LOADS: LiveLoadItem[] = [
   { id: 'hosp-hall', group: 'โรงพยาบาล', name: 'โถง บันได ทางเดิน', kg: 400 },
   { id: 'assembly-fixed', group: 'ชุมนุมคน', name: 'ห้องประชุม หอประชุม ที่นั่งยึดตรึง', kg: 300 },
   { id: 'assembly', group: 'ชุมนุมคน', name: 'ห้องประชุม หอประชุม ที่นั่งไม่ยึดตรึง', kg: 400 },
-  { id: 'assembly-hall', group: 'ชุมนุมคน', name: 'โถง บันได ทางเดิน เวที', kg: 500 },
+  { id: 'assembly-hall', group: 'ชุมนุมคน', name: 'โถงชุมนุมคน บันได ทางเดิน เวที', kg: 550 },
   { id: 'library-read', group: 'ชุมนุมคน', name: 'ห้องอ่านหนังสือ', kg: 300 },
   { id: 'library-stack', group: 'ชุมนุมคน', name: 'ห้องเก็บหนังสือ', kg: 600 },
   { id: 'sport', group: 'กีฬา พิพิธภัณฑ์', name: 'โรงกีฬา พิพิธภัณฑ์ หอศิลป์ อัฒจันทร์', kg: 500 },

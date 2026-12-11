@@ -15,6 +15,7 @@ export { memberStations, memberExtreme, memberStress, type Stations, type ForceK
 export { generateBuilding, defaultBuilding, emptyBuilding, normalizeParams, rectSection, sectionName, type BuildingParams, type SlabType } from './generate';
 export { applyBuildingTemplates, defaultBuildingTemplates, type BuildingTemplateOptions, type RoofPreset, type TrussPreset } from './buildingTemplates';
 export { generateGeneralStructure, defaultGeneralStructure, type GeneralStructureInput, type GeneralStructurePreset } from './generalStructures';
+export { designAiscSteel, designSteelMembers, type AiscSteelInput, type AiscSteelResult, type SteelDesignStatus } from './steelDesign';
 export { applyOps, autoGroups, floorModel, splitMember, memberLength, stairLoads, type Op, type ReleaseDof } from './ops';
 export {
   designAll, designBeam, designColumn, designSlab, designFooting, flexureAs, phiMn, interaction, mCapacity, chooseBars, beta1, CONCRETE_DESIGN_CODES,

@@ -3,6 +3,8 @@
 import { memberStations, type Stations } from './diagram';
 import { lookup } from './lookup';
 import { slabLoadForCase } from './slabs';
+import { designStripForces } from './shellMesh';
+import { checkPunchingShear } from './punchingShear';
 import { designPtSlab, type PtSlabDesignResult } from './ptDesign';
 import type { AnalysisResult, Model, SlabPanel } from './types';
 import {
@@ -18,7 +20,7 @@ const floor25 = (v: number) => Math.floor(v / 25) * 25;
 
 export interface Bars { n: number; d: number; layers: number; As: number; label: string }
 export type Status = 'ok' | 'warn' | 'fail';
-export const CONCRETE_DESIGN_CODES = { eit: 'วสท. วิธีกำลัง', aci: 'ACI 318-19' } as const;
+export const CONCRETE_DESIGN_CODES = { eit: 'วสท. วิธีกำลัง — Partial (สูตรที่ยังไม่แยกใช้ฐาน ACI)', aci: 'ACI 318-19' } as const;
 export type ConcreteDesignCode = keyof typeof CONCRETE_DESIGN_CODES;
 
 export function flexureAs(MukNm: number, b: number, d: number, fc: number, fy: number) {
@@ -93,7 +95,7 @@ export function beamDemands(model: Model, a: AnalysisResult, id: string): BeamIn
   let mTopI = 0, mTopJ = 0, mTopMid = 0, mBot = 0, Vu = 0, Tu = 0, L = 0;
   for (const cb of model.combos) {
     if (cb.kind === 'service') continue;
-    const r = a.combos[cb.id];
+    const r = (a.pDelta?.converged ? a.pDelta.combos[cb.id] : undefined) ?? a.combos[cb.id];
     if (!r) continue;
     const st = memberStations(model, r, id, 21, false);
     L = st.L;
@@ -108,10 +110,22 @@ export function beamDemands(model: Model, a: AnalysisResult, id: string): BeamIn
       Tu = Math.max(Tu, Math.abs(st.T[k]));
     });
   }
+  for (const axis of ['X', 'Y'] as const) {
+    const spectrum = a.spectrum?.directions[axis].result?.end[id];
+    if (!spectrum) continue;
+    const seismicIds = new Set(model.cases.filter((item) => item.kind === 'seismic' && item.id.toUpperCase().includes(axis)).map((item) => item.id));
+    const factor = Math.max(0, ...model.combos.filter((combo) => combo.kind !== 'service')
+      .map((combo) => Math.max(0, ...Object.entries(combo.factors).filter(([caseId]) => seismicIds.has(caseId)).map(([, value]) => Math.abs(value)))));
+    const m3i = factor * Math.abs(spectrum[5]), m3j = factor * Math.abs(spectrum[11]);
+    mTopI = Math.max(mTopI, m3i); mTopJ = Math.max(mTopJ, m3j); mTopMid = Math.max(mTopMid, 0.5 * (m3i + m3j)); mBot = Math.max(mBot, m3i, m3j);
+    Vu = Math.max(Vu, factor * Math.abs(spectrum[1]), factor * Math.abs(spectrum[7]));
+    Tu = Math.max(Tu, factor * Math.abs(spectrum[3]), factor * Math.abs(spectrum[9]));
+  }
   let defl = 0;
   const S = model.combos.find((c) => c.kind === 'service');
-  if (S && a.combos[S.id]) {
-    const st = memberStations(model, a.combos[S.id], id, 21, true);
+  const serviceResult = S ? ((a.pDelta?.converged ? a.pDelta.combos[S.id] : undefined) ?? a.combos[S.id]) : undefined;
+  if (S && serviceResult) {
+    const st = memberStations(model, serviceResult, id, 21, true);
     L = st.L;
     const z0 = st.defl[0][2], z1 = st.defl[st.defl.length - 1][2];
     st.defl.forEach((dd, k) => { defl = Math.max(defl, Math.abs(dd[2] - (z0 + ((z1 - z0) * k) / (st.defl.length - 1)))); });
@@ -162,7 +176,9 @@ export function designBeamSection(inp: BeamInput): BeamDesign {
 }
 
 export function designBeam(model: Model, a: AnalysisResult, id: string): BeamDesign {
-  return designBeamSection(beamDemands(model, a, id));
+  const result = designBeamSection(beamDemands(model, a, id));
+  if (a.spectrum) result.notes.push('รวม Response Spectrum member-force envelope (CQC/SRSS) ใน Mu, Vu และ Tu แล้ว');
+  return result;
 }
 
 // ───────────────────────── Columns ─────────────────────────
@@ -316,6 +332,22 @@ export function columnDemands(model: Model, a: AnalysisResult, id: string): Colu
     for (const at of [0, st.s.length - 1]) demands.push({ Pu: Math.max(0, -st.N[at]), M3: dm3, M2: dm2, name: `${cb.name}${useSecondOrder ? ' · P-Delta' : ' · δ'}` });
     Vu = Math.max(Vu, ...st.V2.map(Math.abs), ...st.V3.map(Math.abs));
   }
+  if (a.spectrum) {
+    const basePu = Math.max(0, ...demands.map((item) => item.Pu));
+    for (const axis of ['X', 'Y'] as const) {
+      const spectrum = a.spectrum.directions[axis].result?.end[id];
+      if (!spectrum) continue;
+      const seismicIds = new Set(model.cases.filter((item) => item.kind === 'seismic' && item.id.toUpperCase().includes(axis)).map((item) => item.id));
+      const factor = Math.max(0, ...model.combos.filter((combo) => combo.kind !== 'service')
+        .map((combo) => Math.max(0, ...Object.entries(combo.factors).filter(([caseId]) => seismicIds.has(caseId)).map(([, value]) => Math.abs(value)))));
+      const N = factor * Math.max(Math.abs(spectrum[0]), Math.abs(spectrum[6]));
+      const M2 = factor * Math.max(Math.abs(spectrum[4]), Math.abs(spectrum[10]));
+      const M3 = factor * Math.max(Math.abs(spectrum[5]), Math.abs(spectrum[11]));
+      designM2 = Math.max(designM2, M2); designM3 = Math.max(designM3, M3);
+      demands.push({ Pu: basePu + N, M2, M3, name: `Response Spectrum ${axis} ${a.spectrum.method} envelope` });
+      Vu = Math.max(Vu, factor * Math.abs(spectrum[1]), factor * Math.abs(spectrum[2]), factor * Math.abs(spectrum[7]), factor * Math.abs(spectrum[8]));
+    }
+  }
   if (useSecondOrder) {
     // Euler loads are still reported for traceability even though ACI 6.7 second-order forces govern.
     Pc2 = Math.PI ** 2 * 0.4 * mat.E * sec.I22 / Math.max((k * lu) ** 2, 1e-12);
@@ -333,7 +365,9 @@ export function columnDemands(model: Model, a: AnalysisResult, id: string): Colu
 }
 
 export function designColumn(model: Model, a: AnalysisResult, id: string): ColumnDesign {
-  return designColumnSection(columnDemands(model, a, id));
+  const result = designColumnSection(columnDemands(model, a, id));
+  if (a.spectrum) result.notes.push('รวม Response Spectrum member-force envelope (CQC/SRSS) กับแรงอัดมากสุดแบบอนุรักษ์แล้ว');
+  return result;
 }
 
 /** Longitudinal bars (P–M interaction, both axes) and ties of a rectangular column. */
@@ -398,6 +432,7 @@ export interface SlabDesign {
   wu: number;
   loadCombo?: string;
   oneWayShear?: { Vu: number; phiVc: number };
+  punching?: { node: string; Vu: number; ratio: number; status: Status; source: 'shell-Q-envelope' }[];
   short: { neg: number; pos: number; bars: string; barsNeg: string };
   long: { neg: number; pos: number; bars: string; barsNeg: string };
   status: Status; notes: string[];
@@ -434,7 +469,7 @@ export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode 
         : ['พื้นโพสเทนชัน: ต้องรันวิเคราะห์ shell ก่อนจึงจะตรวจ loss, stress, strength, punching และ deflection ได้'],
     };
   }
-  const notes: string[] = ['วิธีประมาณ: แบ่งน้ำหนักแบบ Grashoff และสัมประสิทธิ์โมเมนต์แบบทางเดียว ใช้ตรวจเบื้องต้น จะแทนด้วย FEM แผ่นพื้นในเฟสถัดไป'];
+  const notes: string[] = [];
   const beamB = (model.sections.find((s) => s.id === 'BEAM')?.shape?.b ?? 0.3);
   const hasExtraLoads = Object.keys(p.extraLoads ?? {}).length > 0;
   const unusedLoads = hasExtraLoads ? Object.keys(p.extraLoads ?? {}).filter((id) => !factors.some((combo) => combo.factors[id])) : [];
@@ -467,6 +502,21 @@ export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode 
     }
     if (p.type === 'plank') notes.push('แผ่นพื้นสำเร็จรูป: ตรวจแผ่นตามผู้ผลิต ส่วน topping ใช้เหล็กตะแกรง ρ = 0.0018');
   }
+  const shellCombos = analysis ? factors.flatMap((combo) => {
+    const result = (analysis.pDelta?.converged ? analysis.pDelta.combos[combo.id] : undefined) ?? analysis.combos[combo.id];
+    return result?.shell && Object.keys(result.shell).length ? [{ combo: combo.id, rows: designStripForces(model, result, p.id) }] : [];
+  }) : [];
+  if (shellCombos.length) {
+    const envelope = (direction: 'X' | 'Y') => {
+      const values = shellCombos.flatMap(({ rows }) => rows.filter((row) => row.direction === direction).map((row) => row.average));
+      return { pos: Math.max(0, ...values), neg: Math.max(0, ...values.map((value) => -value)) };
+    };
+    const x = envelope('X'), y = envelope('Y');
+    const xShort = lx <= ly;
+    short = xShort ? { ...short, ...x } : { ...short, ...y };
+    long = xShort ? { ...long, ...y } : { ...long, ...x };
+    notes.unshift(`ใช้ FEM shell design-strip envelope จาก ${shellCombos.length} ชุดกำลัง; M11/M22 เฉลี่ยตาม column/middle strips`);
+  } else notes.unshift('Partial: ยังไม่มีผล shell ที่ตรงกับแผง/ชุดกำลัง จึงใช้วิธีสัมประสิทธิ์ประมาณแทน');
   const maxS = (p.type === 'two-way' ? 2 : 3) * p.thickness * 1000;
   const sb = slabBars(short.pos, p.thickness, fc, fy, maxS), sn = slabBars(short.neg, p.thickness, fc, fy, maxS);
   const lb = slabBars(long.pos, p.thickness, fc, fy, maxS), ln2 = slabBars(long.neg, p.thickness, fc, fy, maxS);
@@ -486,7 +536,36 @@ export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode 
     oneWayShear = { Vu, phiVc };
     if (Vu > phiVc) { status = 'fail'; notes.unshift('แรงเฉือนประมาณที่แนวรองรับเกินกำลังเฉือนของแถบพื้น 1 ม.'); }
   }
-  return { id: p.id, type: p.type, story: p.story, lx, ly, t: p.thickness, tmin, wu, loadCombo: governing?.id, oneWayShear, short, long, status, notes };
+  let punching: SlabDesign['punching'];
+  if (shellCombos.length) {
+    const nodeMap = new Map(model.nodes.map((node) => [node.id, node]));
+    const columns = model.members.filter((member) => member.kind === 'column').flatMap((member) => {
+      const top = nodeMap.get(member.j), bottom = nodeMap.get(member.i), node = top && Math.abs(top.z - p.z) < 1e-6 ? top : bottom && Math.abs(bottom.z - p.z) < 1e-6 ? bottom : undefined;
+      const section = model.sections.find((item) => item.id === member.section);
+      return node && node.x >= p.x0 - 1e-6 && node.x <= p.x1 + 1e-6 && node.y >= p.y0 - 1e-6 && node.y <= p.y1 + 1e-6
+        ? [{ node: node.id, x: node.x, y: node.y, c1: (section?.shape?.b ?? 0.4) * 1000, c2: (section?.shape?.h ?? 0.4) * 1000 }] : [];
+    });
+    const d = Math.max(1, p.thickness * 1000 - 20 - 6);
+    punching = columns.map((column) => {
+      let maxQ13 = 0, maxQ23 = 0;
+      for (const { combo } of shellCombos) {
+        const result = (analysis!.pDelta?.converged ? analysis!.pDelta.combos[combo] : undefined) ?? analysis!.combos[combo];
+        for (const shell of model.shells ?? []) if (shell.sourcePanel === p.id) {
+          const force = result?.shell?.[shell.id]; if (!force) continue;
+          maxQ13 = Math.max(maxQ13, Math.abs(force.Q13)); maxQ23 = Math.max(maxQ23, Math.abs(force.Q23));
+        }
+      }
+      const Vu = 2 * ((column.c2 + d) / 1000) * maxQ13 + 2 * ((column.c1 + d) / 1000) * maxQ23;
+      const edgeX = Math.min(column.x - p.x0, p.x1 - column.x), edgeY = Math.min(column.y - p.y0, p.y1 - column.y);
+      const location = edgeX < (column.c1 / 2 + d) / 1000 && edgeY < (column.c2 / 2 + d) / 1000 ? 'corner'
+        : edgeX < (column.c1 / 2 + d) / 1000 || edgeY < (column.c2 / 2 + d) / 1000 ? 'edge' : 'interior';
+      const check = checkPunchingShear({ fc, d, c1: column.c1, c2: column.c2, Vu, location });
+      return { node: column.node, Vu, ratio: check.ratio, status: check.status, source: 'shell-Q-envelope' as const };
+    });
+    if (punching.some((item) => item.status === 'fail')) { status = 'fail'; notes.push('Punching shear จาก shell Q-envelope ไม่ผ่านอย่างน้อยหนึ่งจุดต่อเสา'); }
+    else if (punching.length) notes.push(`ตรวจ punching ${punching.length} จุดจาก Q13/Q23 shell envelope`);
+  }
+  return { id: p.id, type: p.type, story: p.story, lx, ly, t: p.thickness, tmin, wu, loadCombo: governing?.id, oneWayShear, punching, short, long, status, notes };
 }
 
 // ───────────────────────── Footings ─────────────────────────
@@ -507,9 +586,13 @@ export function designFooting(model: Model, a: AnalysisResult, node: string): Fo
   const sec = model.sections.find((s) => s.id === col.section)!;
   const mat = model.materials.find((material) => material.id === col.material) ?? model.materials[0];
   const S = model.combos.find((c) => c.kind === 'service');
-  const Ps = S && a.combos[S.id]?.reactions[node] ? a.combos[S.id].reactions[node][2] : 0;
+  const service = S ? ((a.pDelta?.converged ? a.pDelta.combos[S.id] : undefined) ?? a.combos[S.id]) : undefined;
+  const Ps = service?.reactions[node]?.[2] ?? 0;
   let Pu = 0;
-  for (const cb of model.combos) if (cb.kind !== 'service' && a.combos[cb.id]?.reactions[node]) Pu = Math.max(Pu, a.combos[cb.id].reactions[node][2]);
+  for (const cb of model.combos) if (cb.kind !== 'service') {
+    const result = (a.pDelta?.converged ? a.pDelta.combos[cb.id] : undefined) ?? a.combos[cb.id];
+    if (result?.reactions[node]) Pu = Math.max(Pu, result.reactions[node][2]);
+  }
   return designFootingSection({ node, Ps, Pu, c: Math.max(sec.shape?.b ?? 0.4, sec.shape?.h ?? 0.4) * 1000, fc: mat.fc ?? 24, fy: mat.fy ?? 390, qa: model.meta?.qa ?? 150 });
 }
 

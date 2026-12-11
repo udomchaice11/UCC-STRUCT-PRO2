@@ -2,7 +2,7 @@ import { globalStiffness, localGeometricStiffness, localStiffness, memberAxes, m
 import { segEquivalent } from './loads';
 import { SingularError } from './skyline';
 import { amdOrder, SparseCholesky } from './sparse';
-import { buildNodalMass, responseSpectrum, solveModes } from './advanced';
+import { buildNodalMass, modalCombine, responseSpectrum, solveModes } from './advanced';
 import { wasmKernelAvailable } from './wasmKernel';
 import { prepareShell, recoverShell, shellEquivalentLoad, shellInternalForce, type PreparedShell } from './shell';
 import type { AnalysisResult, LoadResult, MemberDef, Model, Seg } from './types';
@@ -469,6 +469,54 @@ export function analyze(model: Model, progress?: (message: string) => void): Ana
     return { id: caseId, name, disp, reactions, end, local, segs, shell: shellResult, dia };
   };
 
+  /** Recover frame/shell actions from a prescribed physical displacement vector (used by modal response-spectrum envelopes). */
+  const recoverDisplacement = (id: string, name: string, disp: Float64Array): LoadResult => {
+    const end: Record<string, Float64Array> = {}, local: Record<string, Float64Array> = {}, segs: Record<string, Seg[]> = {};
+    const Racc = new Float64Array(ndof), ug0 = new Float64Array(12);
+    for (const e of elems) {
+      for (let a = 0; a < 12; a++) ug0[a] = disp[e.dofs[a]];
+      const ug = e.T ? mulT(e.T, ug0, false) : ug0;
+      const ul = toLocal(e.R, ug, new Float64Array(12));
+      const f = new Float64Array(12);
+      for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) f[r] += e.k[r * 12 + c] * ul[c];
+      end[e.id] = f; local[e.id] = ul; segs[e.id] = [];
+      const fg0 = toGlobal(e.R, f), fg = e.T ? mulT(e.T, fg0, true) : fg0;
+      for (let a = 0; a < 12; a++) Racc[e.dofs[a]] += fg[a];
+    }
+    const shell: NonNullable<LoadResult['shell']> = {};
+    for (const s of shells) {
+      const internal = shellInternalForce(s, disp);
+      shell[s.id] = recoverShell(s, internal.localDisplacement);
+      for (let a = 0; a < 24; a++) Racc[s.dofs[a]] += internal.global[a];
+    }
+    const reactions: Record<string, number[]> = {};
+    for (const support of model.supports) {
+      const n = nodeIndex.get(support.node)!;
+      reactions[support.node] = support.fix.map((fixed, q) => fixed ? Racc[n * 6 + q] : 0);
+    }
+    return { id, name, disp, reactions, end, local, segs, shell, dia: {} };
+  };
+
+  const modalEnvelope = (id: string, name: string, displacement: Float64Array, modalResults: LoadResult[], method: 'CQC' | 'SRSS', damping: number): LoadResult => {
+    const combineValues = (values: number[]) => modalCombine(values, modal!.modes, method, damping);
+    const end: Record<string, Float64Array> = {}, local: Record<string, Float64Array> = {}, segs: Record<string, Seg[]> = {};
+    for (const e of elems) {
+      end[e.id] = Float64Array.from({ length: 12 }, (_, q) => combineValues(modalResults.map((result) => result.end[e.id]?.[q] ?? 0)));
+      local[e.id] = Float64Array.from({ length: 12 }, (_, q) => combineValues(modalResults.map((result) => result.local[e.id]?.[q] ?? 0)));
+      segs[e.id] = [];
+    }
+    const reactions: Record<string, number[]> = {};
+    for (const support of model.supports) reactions[support.node] = Array.from({ length: 6 }, (_, q) => combineValues(modalResults.map((result) => result.reactions[support.node]?.[q] ?? 0)));
+    const shell: NonNullable<LoadResult['shell']> = {};
+    for (const s of shells) {
+      const fields = Object.fromEntries((['N11', 'N22', 'N12', 'M11', 'M22', 'M12', 'Q13', 'Q23'] as const)
+        .map((field) => [field, combineValues(modalResults.map((result) => result.shell?.[s.id]?.[field] ?? 0))])) as Pick<(typeof shell)[string], 'N11' | 'N22' | 'N12' | 'M11' | 'M22' | 'M12' | 'Q13' | 'Q23'>;
+      const avg = (fields.M11 + fields.M22) / 2, radius = Math.hypot((fields.M11 - fields.M22) / 2, fields.M12);
+      shell[s.id] = { ...fields, Mmax: avg + radius, Mmin: avg - radius, angle: 0.5 * Math.atan2(2 * fields.M12, fields.M11 - fields.M22) };
+    }
+    return { id, name, disp: displacement, reactions, end, local, segs, shell, dia: {} };
+  };
+
   const caseIds = new Set(model.cases.map((c) => c.id));
   const cases: Record<string, LoadResult> = {};
   for (const c of model.cases) {
@@ -539,6 +587,16 @@ export function analyze(model: Model, progress?: (message: string) => void): Ana
       if (model.analysis?.responseSpectrum?.enabled && model.meta?.lateral?.seismic) {
         progress?.(`Response Spectrum · ${model.analysis.responseSpectrum.method ?? 'CQC'} · มยผ. 1301/1302-61`);
         spectrum = responseSpectrum(model, modal, model.analysis.responseSpectrum.method ?? 'CQC', model.analysis.responseSpectrum.damping ?? 0.05);
+        for (const axis of ['X', 'Y'] as const) {
+          const direction = spectrum.directions[axis], axisIndex = axis === 'X' ? 0 : 1;
+          const modes = modal.modes.map((mode, index) => {
+            const sa = direction.modal[index]?.Sa ?? 0;
+            const sd = mode.omega > 0 ? sa * 9.80665 / mode.omega ** 2 : 0;
+            const disp = Float64Array.from(mode.shape, (value) => value * mode.participation[axisIndex] * sd * direction.scale);
+            return recoverDisplacement(`RS-${axis}-M${mode.mode}`, `Response Spectrum ${axis} mode ${mode.mode}`, disp);
+          });
+          direction.result = modalEnvelope(`RS-${axis}`, `Response Spectrum ${axis} · ${direction.method}`, direction.displacement, modes, direction.method, direction.damping);
+        }
       } else if (model.analysis?.responseSpectrum?.enabled) warnings.push('Response Spectrum: ยังไม่มี seismic spectrum ใน model.meta.lateral');
     }
   }

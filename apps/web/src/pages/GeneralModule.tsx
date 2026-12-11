@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { analyze, defaultGeneralStructure, generateGeneralStructure, type GeneralStructureInput, type GeneralStructurePreset } from '@udomstr/solver';
+import { analyze, defaultGeneralStructure, designSteelMembers, generateGeneralStructure, type GeneralStructureInput, type GeneralStructurePreset } from '@udomstr/solver';
 import { ArrowLeft, Play } from 'lucide-react';
 import { NumField, SelectField } from '../components/Fields';
 import Viewport, { type Display } from '../components/Viewport';
@@ -17,6 +17,7 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
   const model = useMemo(() => generateGeneralStructure(input), [input]);
   const result = useMemo(() => run ? analyze(model) : null, [model, run]);
   const shown = result?.combos.U3 ?? result?.combos.U2 ?? result?.cases.DL ?? null;
+  const steel = useMemo(() => result ? designSteelMembers(model, result) : [], [model, result]);
   const set = <K extends keyof GeneralStructureInput>(key: K, value: GeneralStructureInput[K]) => setInput((current) => ({ ...current, [key]: value }));
   return <main style={{ minHeight: '100vh', display: 'grid', gridTemplateRows: 'auto 1fr', background: 'var(--bg)' }}>
     <header style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid var(--line)', background: 'var(--panel-solid)' }}>
@@ -44,7 +45,8 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
           <NumField label="Wind" value={input.windLoad ?? 0} min={0} max={50} onChange={(value) => set('windLoad', value)} />
         </div>
         <table className="table"><tbody><tr><td>Nodes</td><td className="r num">{model.nodes.length}</td></tr><tr><td>Members</td><td className="r num">{model.members.length}</td></tr><tr><td>Cases / combos</td><td className="r num">{model.cases.length} / {model.combos.length}</td></tr>{result && <><tr><td>Equations</td><td className="r num">{result.stats.equations}</td></tr><tr><td>Solver</td><td className="r">{result.stats.solver ?? 'skyline'}</td></tr></>}</tbody></table>
-        <p className="warn" style={{ margin: 0 }}>Template เป็นโมเดลตั้งต้นสำหรับ truss, roof frame, sign และ space frame. ต้องตรวจ section, releases, connection, buckling, load area และมาตรฐานออกแบบเหล็กก่อนใช้จริง</p>
+        {result && <table className="table"><thead><tr><th>AISC 360-22</th><th className="r">D/C</th><th>สถานะ</th></tr></thead><tbody>{steel.map((item) => <tr key={item.id}><td>{item.id}</td><td className="r num">{Number.isFinite(item.governingRatio) ? item.governingRatio.toFixed(3) : '—'}</td><td className={item.status === 'ok' ? 'ok' : item.status === 'fail' ? 'err' : 'warn'}>{item.status}</td></tr>)}</tbody></table>}
+        <p className="warn" style={{ margin: 0 }}>AISC 360-22 ตรวจ axial buckling/tension แล้ว; flexure, shear, LTB และ local slenderness จะขึ้น blocked จนกรอก Z, Aw, unbraced length และรายละเอียดหน้าตัดจริง จุดต่อยังต้องออกแบบจาก bolt/weld/plate ของโครงการ</p>
       </aside>
       <div style={{ position: 'relative', minWidth: 0 }}><Viewport model={model} result={shown} display={display} opts={{ extrude: false, shrink: false, grid: true, stories: false, axes: true, slabs: false, memberLabels: true, slabLoadPaths: false, forceValues: true }} /></div>
     </section>

@@ -168,7 +168,7 @@ function cqcCorrelation(wi: number, wj: number, damping: number) {
   return (8 * z2 * (1 + r) * Math.pow(r, 1.5)) / ((1 - r * r) ** 2 + 4 * z2 * r * (1 + r) ** 2);
 }
 
-function combine(values: number[], modes: ModalMode[], method: 'CQC' | 'SRSS', damping: number) {
+export function modalCombine(values: number[], modes: ModalMode[], method: 'CQC' | 'SRSS', damping: number) {
   if (method === 'SRSS') return Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
   let sum = 0;
   for (let i = 0; i < values.length; i++) for (let j = 0; j < values.length; j++) sum += values[i] * values[j] * cqcCorrelation(modes[i].omega, modes[j].omega, damping);
@@ -180,7 +180,7 @@ export function responseSpectrum(model: Model, modal: ModalAnalysisResult, metho
   const staticBaseShear = model.meta?.baseShear ?? seismic?.V ?? 0;
   const direction = (axis: 0 | 1): SpectrumDirectionResult => {
     const baseShears = modal.modes.map((mode) => spectralAcceleration(model, mode.period) * G * mode.effectiveMass[axis]);
-    const raw = combine(baseShears, modal.modes, method, damping);
+    const raw = modalCombine(baseShears, modal.modes, method, damping);
     const scale = raw > 0 && staticBaseShear > raw ? staticBaseShear / raw : 1;
     const displacement = new Float64Array(model.nodes.length * 6);
     for (let d = 0; d < displacement.length; d++) {
@@ -189,7 +189,7 @@ export function responseSpectrum(model: Model, modal: ModalAnalysisResult, metho
         const sd = mode.omega > 0 ? sa * G / (mode.omega * mode.omega) : 0;
         return mode.shape[d] * mode.participation[axis] * sd;
       });
-      displacement[d] = combine(values, modal.modes, method, damping) * scale;
+      displacement[d] = modalCombine(values, modal.modes, method, damping) * scale;
     }
     return { axis: axis === 0 ? 'X' : 'Y', method, damping, baseShearRaw: raw, scale, baseShear: raw * scale, staticBaseShear, displacement,
       modal: modal.modes.map((mode, index) => ({ mode: mode.mode, period: mode.period, Sa: spectralAcceleration(model, mode.period), baseShear: baseShears[index] * scale })) };

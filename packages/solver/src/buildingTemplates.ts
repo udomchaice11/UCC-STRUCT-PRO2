@@ -22,6 +22,18 @@ export interface BuildingTemplateOptions {
   purlinSpacing?: number;
   solarLoad?: number;
   parapetLoad?: number;
+  /** Project geotechnical/hydrostatic inputs. Zero means "not supplied"; no lateral pressure is generated. */
+  soilActiveCoefficient?: number;
+  soilUnitWeight?: number;
+  soilSurcharge?: number;
+  waterDepth?: number;
+  waterUnitWeight?: number;
+  liftPitDepth?: number;
+  undergroundTankDepth?: number;
+  retainingWallHeight?: number;
+  /** User-supplied net roof uplift and connection resistance; zero means not supplied. */
+  roofUpliftPressure?: number;
+  roofConnectionCapacity?: number;
 }
 
 export const defaultBuildingTemplates: Required<BuildingTemplateOptions> = {
@@ -42,6 +54,16 @@ export const defaultBuildingTemplates: Required<BuildingTemplateOptions> = {
   purlinSpacing: 1.2,
   solarLoad: 0,
   parapetLoad: 0,
+  soilActiveCoefficient: 0,
+  soilUnitWeight: 0,
+  soilSurcharge: 0,
+  waterDepth: 0,
+  waterUnitWeight: 9.81,
+  liftPitDepth: 1.8,
+  undergroundTankDepth: 3,
+  retainingWallHeight: 3,
+  roofUpliftPressure: 0,
+  roofConnectionCapacity: 0,
 };
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -85,6 +107,12 @@ function addFeature(model: Model, id: string, type: string, note: string, source
   model.meta.features.push({ id, type, note, sourceIds });
 }
 
+function addWarning(model: Model, message: string) {
+  model.meta ??= {};
+  model.meta.validationWarnings ??= [];
+  if (!model.meta.validationWarnings.includes(message)) model.meta.validationWarnings.push(message);
+}
+
 function addWallStrip(model: Model, id: string, a: [number, number], b: [number, number], levels: number[], kind: ShellElementDef['kind']) {
   const material = model.materials[0]?.id;
   if (!material) return [];
@@ -104,7 +132,8 @@ function addWallStrip(model: Model, id: string, a: [number, number], b: [number,
   return ids;
 }
 
-function addBelowGradeBox(model: Model, id: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, water: boolean) {
+function addBelowGradeBox(model: Model, id: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number,
+  pressure: { Ka: number; soilUnitWeight: number; surcharge: number; waterDepth: number; waterUnitWeight: number }) {
   const material = model.materials[0]?.id;
   if (!material || !(z1 > z0)) return [];
   const pts: [number, number, number][] = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
@@ -119,11 +148,14 @@ function addBelowGradeBox(model: Model, id: string, x0: number, y0: number, x1: 
   }
   for (const node of nodes.slice(0, 4)) if (!model.supports.some((support) => support.node === node)) model.supports.push({ node, fix: [true, true, true, true, true, true] });
   const h = z1 - z0;
-  const soil = 18 * h * 0.5;
-  const hydro = water ? 9.81 * h * 0.5 : 0;
-  const q = soil + hydro;
-  const loads: [number, [number, number, number]][] = [[1, [0, q, 0]], [2, [-q, 0, 0]], [3, [0, -q, 0]], [4, [q, 0, 0]]];
-  for (const [face, vector] of loads) model.shellLoads.push({ case: 'SDL', shell: `${id}-SH${face + 1}`, q: vector, src: id, kind: 'area' });
+  const valid = pressure.Ka > 0 && pressure.soilUnitWeight > 0 && pressure.surcharge >= 0 && pressure.waterDepth >= 0 && pressure.waterUnitWeight > 0;
+  if (valid) {
+    // Area-equivalent average pressure: Ka(qs + γH/2) + γw hw²/(2H).
+    const hw = Math.min(h, pressure.waterDepth);
+    const q = pressure.Ka * (pressure.surcharge + pressure.soilUnitWeight * h / 2) + pressure.waterUnitWeight * hw ** 2 / (2 * h);
+    const loads: [number, [number, number, number]][] = [[1, [0, q, 0]], [2, [-q, 0, 0]], [3, [0, -q, 0]], [4, [q, 0, 0]]];
+    for (const [face, vector] of loads) model.shellLoads.push({ case: 'SDL', shell: `${id}-SH${face + 1}`, q: vector, src: id, kind: 'area' });
+  } else addWarning(model, `${id}: ยังไม่ใส่แรงดิน/น้ำ เพราะต้องกรอก Ka, หน่วยน้ำหนักดิน, surcharge และระดับน้ำจากข้อมูลโครงการ`);
   return shellIds;
 }
 
@@ -185,7 +217,7 @@ function addRoof(model: Model, options: Required<BuildingTemplateOptions>, xs: n
 /** Add selectable building helpers while retaining a single traceable Model object. */
 export function applyBuildingTemplates(source: Model, raw: BuildingTemplateOptions | undefined): Model {
   const options = { ...defaultBuildingTemplates, ...(raw ?? {}) };
-  if (!raw || Object.entries(options).every(([key, value]) => key === 'roof' ? value === 'none' : key === 'truss' ? value === 'pratt' : key === 'roofRise' ? value === 2 : key === 'purlinSpacing' ? value === 1.2 : value === false || value === 0)) return source;
+  if (!raw || Object.keys(defaultBuildingTemplates).every((key) => options[key as keyof typeof options] === defaultBuildingTemplates[key as keyof typeof defaultBuildingTemplates])) return source;
   const model = clone(source);
   model.shells ??= []; model.shellLoads ??= [];
   const xs = [...(model.meta?.gridX ?? []).map((g) => g.x)].sort((a, b) => a - b);
@@ -196,6 +228,8 @@ export function applyBuildingTemplates(source: Model, raw: BuildingTemplateOptio
   const yBay = Math.max(0, Math.floor((ys.length - 2) / 2));
   const x0 = xs[xBay], x1 = xs[xBay + 1], y0 = ys[yBay], y1 = ys[yBay + 1];
   const top = levels.at(-1)!;
+  const pressure = { Ka: options.soilActiveCoefficient, soilUnitWeight: options.soilUnitWeight, surcharge: options.soilSurcharge,
+    waterDepth: options.waterDepth, waterUnitWeight: options.waterUnitWeight };
 
   if (options.shearWalls) {
     const ids = [
@@ -263,19 +297,26 @@ export function applyBuildingTemplates(source: Model, raw: BuildingTemplateOptio
     addFeature(model, 'TPL-rooftop-tank', 'rooftop-water-tank', `น้ำ ${options.rooftopWaterTankM3} m³ = ${(options.rooftopWaterTankM3 * 9.81).toFixed(1)} kN กระจายลง ${target.length} joints`, target.map((n) => n.id));
   }
   if (options.undergroundWaterTank) {
-    const ids = addBelowGradeBox(model, 'TPL-UGT', xs[0], ys[0], xs[1], ys[1], levels[0] - 3, levels[0], true);
-    addFeature(model, 'TPL-underground-tank', 'underground-water-tank', 'ถังน้ำใต้ดิน shell พร้อมแรงดิน+น้ำเฉลี่ยเชิงเส้นและฐานยึดแน่น', ids);
+    const depth = Math.max(0.5, options.undergroundTankDepth);
+    const ids = addBelowGradeBox(model, 'TPL-UGT', xs[0], ys[0], xs[1], ys[1], levels[0] - depth, levels[0], pressure);
+    addFeature(model, 'TPL-underground-tank', 'underground-water-tank', `ถังน้ำใต้ดินลึก ${depth} m · ใช้ Ka=${options.soilActiveCoefficient || 'ยังไม่กรอก'}, γsoil=${options.soilUnitWeight || 'ยังไม่กรอก'} kN/m³, surcharge=${options.soilSurcharge} kPa, water depth=${options.waterDepth} m`, ids);
   }
   if (options.liftPit) {
-    const ids = addBelowGradeBox(model, 'TPL-LIFT-PIT', x0, y0, x1, y1, levels[0] - 1.8, levels[0], false);
-    addFeature(model, 'TPL-lift-pit', 'lift-pit', 'บ่อลิฟต์ลึก 1.8 m ในช่องแกนลิฟต์ พร้อมผนัง/ฐาน shell', ids);
+    const depth = Math.max(0.5, options.liftPitDepth);
+    const ids = addBelowGradeBox(model, 'TPL-LIFT-PIT', x0, y0, x1, y1, levels[0] - depth, levels[0], pressure);
+    addFeature(model, 'TPL-lift-pit', 'lift-pit', `บ่อลิฟต์ลึก ${depth} m · ค่าแรงดิน/น้ำมาจากช่องข้อมูลโครงการ ไม่ใช้ค่าดินตั้งต้น`, ids);
   }
   if (options.retainingWall) {
-    const ids = addWallStrip(model, 'TPL-RETAIN', [xs[0], ys[0]], [xs.at(-1)!, ys[0]], [levels[0] - 3, levels[0]], 'wall');
-    const q = 18 * 3 * 0.5;
-    model.shellLoads ??= [];
-    ids.forEach((shell) => model.shellLoads!.push({ case: 'SDL', shell, q: [0, q, 0], src: 'TPL-retaining-wall', kind: 'area' }));
-    addFeature(model, 'TPL-retaining-wall', 'retaining-wall', 'กำแพงกันดินลึก 3 m · แรงดินเฉลี่ย KaγH/2 ตั้งต้น; ยืนยัน Ka และระดับน้ำ', ids);
+    const h = Math.max(0.5, options.retainingWallHeight);
+    const ids = addWallStrip(model, 'TPL-RETAIN', [xs[0], ys[0]], [xs.at(-1)!, ys[0]], [levels[0] - h, levels[0]], 'wall');
+    const valid = pressure.Ka > 0 && pressure.soilUnitWeight > 0 && pressure.waterUnitWeight > 0;
+    if (valid) {
+      const hw = Math.min(h, pressure.waterDepth);
+      const q = pressure.Ka * (pressure.surcharge + pressure.soilUnitWeight * h / 2) + pressure.waterUnitWeight * hw ** 2 / (2 * h);
+      model.shellLoads ??= [];
+      ids.forEach((shell) => model.shellLoads!.push({ case: 'SDL', shell, q: [0, q, 0], src: 'TPL-retaining-wall', kind: 'area' }));
+    } else addWarning(model, 'TPL-RETAIN: ยังไม่ใส่แรงดิน/น้ำ เพราะต้องกรอก Ka, หน่วยน้ำหนักดิน, surcharge และระดับน้ำจากข้อมูลโครงการ');
+    addFeature(model, 'TPL-retaining-wall', 'retaining-wall', `กำแพงกันดินสูง ${h} m · แรงดันเฉลี่ย Ka(qs+γH/2)+γw·hw²/(2H) จากค่าที่ผู้ใช้กรอก`, ids);
   }
   if (options.pileFoundation) {
     model.meta ??= {}; model.meta.foundations = model.supports.map((support) => ({ node: support.node, count: 4, diameter: 0.35, spacing: 1.05, thickness: 0.65, pileLength: 12, useInAnalysis: false }));
@@ -284,6 +325,21 @@ export function applyBuildingTemplates(source: Model, raw: BuildingTemplateOptio
   if (options.buildingJoint) addFeature(model, 'TPL-building-joint', 'building-attachment-joint', 'แนวต่ออาคารเดิมตามด้าน +X ถูกบันทึกเป็น non-structural separation; กำหนด gap/anchor และ spring ตามรายละเอียดจริง', model.nodes.filter((n) => near(n.x, xs.at(-1)!)).map((n) => n.id));
 
   addRoof(model, options, xs, ys, levels);
+  if (options.roofUpliftPressure > 0) {
+    if (!model.cases.some((item) => item.id === 'WUP')) model.cases.push({ id: 'WUP', name: 'Net roof uplift · user input', kind: 'wind' });
+    const roofNodes = model.nodes.filter((node) => node.z > top + 1e-7 || near(node.z, top));
+    const area = (xs.at(-1)! - xs[0]) * (ys.at(-1)! - ys[0]);
+    const uplift = options.roofUpliftPressure * area / Math.max(1, roofNodes.length);
+    roofNodes.forEach((node) => model.nodalLoads.push({ case: 'WUP', node: node.id, F: [0, 0, uplift, 0, 0, 0] }));
+    if (!model.combos.some((item) => item.id === 'U-ROOF-UPLIFT')) {
+      const factors = Object.fromEntries(model.cases.filter((item) => item.kind === 'dead' || item.kind === 'superdead').map((item) => [item.id, 0.9]));
+      model.combos.push({ id: 'U-ROOF-UPLIFT', name: '0.9D + WUP', kind: 'strength', factors: { ...factors, WUP: 1 } });
+    }
+    const capacity = options.roofConnectionCapacity > 0 ? options.roofConnectionCapacity * roofNodes.length : 0;
+    if (!capacity) addWarning(model, 'หลังคา: มีแรง uplift แล้ว แต่ยังไม่กรอกกำลังรับแรงดึงของจุดต่อหลังคาต่อ support (kN/จุด)');
+    else if (capacity + 1e-9 < options.roofUpliftPressure * area) addWarning(model, `หลังคา: กำลังจุดต่อรวม ${capacity.toFixed(1)} kN น้อยกว่า uplift ${(options.roofUpliftPressure * area).toFixed(1)} kN`);
+    addFeature(model, 'TPL-roof-uplift', 'roof-uplift', `Net uplift ${options.roofUpliftPressure} kPa · รวม ${(options.roofUpliftPressure * area).toFixed(1)} kN · connection capacity ${options.roofConnectionCapacity || 'ยังไม่กรอก'} kN/จุด`, roofNodes.map((node) => node.id));
+  }
   const roofPanels = (model.meta?.slabs ?? []).filter((panel) => near(panel.z, top));
   if (options.solarLoad > 0) {
     // Explicit equivalent line loads avoid double counting when slabs are later auto-meshed.

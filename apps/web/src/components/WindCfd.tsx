@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CFD_WIND_DIRECTIONS, cfdWindCaseId, cfdWindGeometry, sameCfdWindGeometry,
+import { CFD_WIND_ANGLES, cfdWindCaseId, cfdWindGeometry, sameCfdWindGeometry,
   type CfdSiteOptions, type CfdWindDirection, type CfdWindField, type CfdWindInput, type CfdWindSummary, type Model } from '@udomstr/solver';
 import type { CfdWorkerReply } from '../lib/windCfd.worker';
 import { fmt } from '../lib/format';
@@ -70,7 +70,7 @@ export default function WindCfd({ model, modalPeriod, onApply, onCodeApply, onSh
   onCombos: () => void;
 }) {
   const [input, setInput] = useState<CfdWindInput>(() => Object.values(model.meta?.cfdWind ?? {})[0]?.summary.input ?? {
-    direction: '+X', speed: 30, density: 1.225, resolution: 'preview',
+    direction: 0, speed: 30, density: 1.225, resolution: 'preview',
   });
   const [reply, setReply] = useState<Extract<CfdWorkerReply, { summary: CfdWindSummary }> | null>(null);
   const [running, setRunning] = useState<number | null>(null);
@@ -137,7 +137,8 @@ export default function WindCfd({ model, modalPeriod, onApply, onCodeApply, onSh
       : <p className="warn">ต้องมีชิ้นส่วนเชื่อมกับจุดต่ออย่างน้อยสองระดับที่กำหนดชื่อชั้นไว้ และขนาดแปลนครบทั้ง X และ Y</p>}
     {baseGeometry && <CfdSitePanel base={baseGeometry} site={site} onChange={(value) => { setSite(value); setReply(null); setError(''); }} />}
     <fieldset className="cfd-inputs" disabled={!numericFields}>
-      <SelectField label="ทิศที่ลมพัดไป" value={input.direction} onChange={(direction) => change({ ...input, direction })} options={CFD_WIND_DIRECTIONS.map((v) => ({ v, l: v }))} />
+      <SelectField<number> label="ทิศที่ลมพัดไป (จาก +X ทวนเข็ม)" value={typeof input.direction === 'number' ? input.direction : input.direction === '+X' ? 0 : input.direction === '+Y' ? 90 : input.direction === '−X' ? 180 : 270}
+        onChange={(direction) => change({ ...input, direction })} options={CFD_WIND_ANGLES.map((v) => ({ v, l: `${v}°` }))} />
       <NumField label="ความเร็วลมขาเข้า" unit="m/s" min={0.1} max={100} value={input.speed} onChange={(speed) => change({ ...input, speed })} />
       <NumField label="ความหนาแน่นอากาศ" unit="kg/m³" min={0.8} max={1.6} value={input.density} onChange={(density) => change({ ...input, density })} />
       <SelectField label="ความละเอียดตาข่าย" value={input.resolution} onChange={(resolution) => change({ ...input, resolution })}

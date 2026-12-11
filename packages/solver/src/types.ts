@@ -318,6 +318,8 @@ export interface ModelMeta {
   ptErrors?: string[];
   /** Traceable objects inserted by the building helper templates. */
   features?: ModelFeatureTrace[];
+  /** Missing project inputs or assumptions that must be resolved before design use. */
+  validationWarnings?: string[];
   mode?: 'building' | 'general' | 'bridge';
   gridX?: { label: string; x: number }[];
   gridY?: { label: string; y: number }[];
@@ -462,6 +464,8 @@ export interface SpectrumDirectionResult {
   baseShear: number;
   staticBaseShear: number;
   displacement: Float64Array;
+  /** CQC/SRSS envelope recovered from each modal displacement; forces are unsigned modal envelopes. */
+  result?: LoadResult;
   modal: { mode: number; period: number; Sa: number; baseShear: number }[];
 }
 

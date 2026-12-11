@@ -43,7 +43,11 @@ export default function WindCodePanel({ model, modalPeriod, cfd, onApply, onShow
     try { setResult(calculateWindCode(model, { ...input, naturalPeriod: input.method === 'dynamic' ? modalPeriod : input.naturalPeriod })); setError(''); }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
-  const cfdComparable = useMemo(() => cfd && Math.abs((({ '+X': 0, '+Y': 90, '−X': 180, '−Y': 270 } as Record<string, number>)[cfd.input.direction] ?? -999) - input.angle) % 360 < 1 ? cfd : undefined, [cfd, input.angle]);
+  const cfdComparable = useMemo(() => {
+    if (!cfd) return undefined;
+    const cfdAngle = typeof cfd.input.direction === 'number' ? cfd.input.direction : ({ '+X': 0, '+Y': 90, '−X': 180, '−Y': 270 } as Record<string, number>)[cfd.input.direction];
+    return Math.abs(((cfdAngle - input.angle + 540) % 360) - 180) < 1 ? cfd : undefined;
+  }, [cfd, input.angle]);
   return <section className="wind-code-panel">
     <h3>Wind Engine · แรงออกแบบตามมาตรฐาน</h3>
     <p className="dim">เลือกมาตรฐานและทิศทุก 15° โปรแกรมคำนวณ Cp ตามโซนผิว ถ่ายแรงไปยังระดับชั้น/diaphragm และสร้างชุดรวมแรงลมตามกฎกระทรวง พ.ศ. 2566 อัตโนมัติ</p>
@@ -63,7 +67,15 @@ export default function WindCodePanel({ model, modalPeriod, cfd, onApply, onShow
         <SelectField<ThaiProvince> label="จังหวัด" value={input.province ?? 'กรุงเทพมหานคร'} onChange={(provinceName) => set({ province: provinceName })} options={THAI_PROVINCES.map((item) => ({ v: item.name, l: `${item.name} · กลุ่ม ${item.zone} · ${item.V50} m/s` }))} />
         <SelectField<WindCodeInput['importanceCategory']> label="ประเภทความสำคัญ Iw" value={input.importanceCategory} onChange={(importanceCategory) => set({ importanceCategory })} options={[{ v: 'low', l: 'น้อย · 0.80' }, { v: 'normal', l: 'ปกติ · 1.00' }, { v: 'high', l: 'มาก · 1.15' }]} />
          <SelectField<NonNullable<WindCodeInput['occupancy']>> label="การใช้อาคาร · ข้อ 24" value={input.occupancy ?? 'commercial'} onChange={(occupancy) => set({ occupancy })} options={[{ v: 'residential', l: 'พักอาศัย · a≤0.15 m/s²' }, { v: 'commercial', l: 'พาณิชย์ · a≤0.25 m/s²' }]} />
-        {input.method === 'dynamic' && <NumField label="Damping ratio βD" min={0.005} max={0.015} value={input.dampingRatio ?? 0.01} onChange={(dampingRatio) => set({ dampingRatio })} />}
+        {input.method === 'dynamic' && <>
+          <NumField label="Damping along-wind βD" min={0.005} max={0.015} value={input.dampingRatio ?? 0.01} onChange={(dampingRatio) => set({ dampingRatio })} />
+          <NumField label="คาบ across-wind TW" unit="s (0 = ใช้ 44/H สำหรับ RC)" min={0} max={20} value={input.acrossWindPeriod ?? 0} onChange={(acrossWindPeriod) => set({ acrossWindPeriod: acrossWindPeriod || undefined })} />
+          <NumField label="คาบ torsion TT" unit="s (0 = ใช้ 55/H สำหรับ RC)" min={0} max={20} value={input.torsionalPeriod ?? 0} onChange={(torsionalPeriod) => set({ torsionalPeriod: torsionalPeriod || undefined })} />
+          <NumField label="Damping across βW" min={0.005} max={0.015} value={input.acrossWindDampingRatio ?? 0.01} onChange={(acrossWindDampingRatio) => set({ acrossWindDampingRatio })} />
+          <NumField label="Damping torsion βT" min={0.005} max={0.015} value={input.torsionalDampingRatio ?? 0.01} onChange={(torsionalDampingRatio) => set({ torsionalDampingRatio })} />
+          <NumField label="ความหนาแน่นมวลอาคาร ρB" unit="kg/m³ (0 = ยังไม่คำนวณ aw)" min={0} max={2000} value={input.buildingMassDensity ?? 0} onChange={(buildingMassDensity) => set({ buildingMassDensity: buildingMassDensity || undefined })} />
+          <SelectField<'a' | 'b'> label="การรวมผลบท 4.5" value={input.chapter4Combination ?? 'a'} onChange={(chapter4Combination) => set({ chapter4Combination })} options={[{ v: 'a', l: 'ก · 1.0 along + 0.4 across + 0.4 torsion' }, { v: 'b', l: 'ข · (0.4+0.6/Cg) along + 1.0 across + 1.0 torsion' }]} />
+        </>}
       </> : <>
         <NumField label="Basic wind speed" unit="m/s" min={20} max={100} value={input.basicSpeed ?? 45} onChange={(basicSpeed) => set({ basicSpeed })} />
         <SelectField<NonNullable<WindCodeInput['internalPressure']>> label="อาคาร" value={input.internalPressure ?? 'enclosed'} onChange={(internalPressure) => set({ internalPressure })} options={[{ v: 'enclosed', l: 'Enclosed' }, { v: 'partially-enclosed', l: 'Partially enclosed' }, { v: 'open', l: 'Open' }]} />
@@ -78,7 +90,7 @@ export default function WindCodePanel({ model, modalPeriod, cfd, onApply, onShow
       <div className="cfd-key"><span className="wind-positive">แรงดัน + · ลูกศรเข้าผิว</span><span className="wind-negative">แรงดูด − · ลูกศรออกจากผิว</span><span>จุดฟ้า · streamlines</span></div>
       <div className="wind-side-by-side">
         <div><h4>Code · ใช้ออกแบบ</h4><table className="table"><thead><tr><th>ผิว / โซน</th><th className="r">Cp</th><th className="r">p (kPa)</th><th className="r">F (kN)</th></tr></thead><tbody>{active.surfaces.map((surface) => <tr key={surface.face}><td>{surface.face} · {surface.zone}</td><td className="r num">{fmt(surface.cp, 2)}</td><td className="r num">{fmt(surface.pressure, 3)}</td><td className="r num">{fmt(Math.hypot(...surface.force), 1)}</td></tr>)}</tbody></table></div>
-        <div><h4>CFD · ใช้ cross-check</h4>{cfdComparable ? <table className="table"><thead><tr><th>ผิว</th><th className="r">CFD (kPa)</th><th className="r">CFD / Code</th></tr></thead><tbody>{active.surfaces.map((surface) => { const value = cfdFacePressure(cfdComparable, surface.face); return <tr key={surface.face}><td>{surface.face}</td><td className="r num">{fmt(value ?? NaN, 3)}</td><td className="r num">{value === undefined || Math.abs(surface.pressure) < 1e-9 ? '–' : fmt(value / surface.pressure, 2)}</td></tr>; })}</tbody></table> : <p className="dim">รัน CFD ในทิศ cardinal เดียวกันเพื่อเปรียบเทียบรายผิว ผล CFD ไม่แทนแรงออกแบบ</p>}</div>
+        <div><h4>CFD · ใช้ cross-check</h4>{cfdComparable ? <table className="table"><thead><tr><th>ผิว</th><th className="r">CFD (kPa)</th><th className="r">CFD / Code</th></tr></thead><tbody>{active.surfaces.map((surface) => { const value = cfdFacePressure(cfdComparable, surface.face); return <tr key={surface.face}><td>{surface.face}</td><td className="r num">{fmt(value ?? NaN, 3)}</td><td className="r num">{value === undefined || Math.abs(surface.pressure) < 1e-9 ? '–' : fmt(value / surface.pressure, 2)}</td></tr>; })}</tbody></table> : <p className="dim">รัน CFD ในทิศ 15° เดียวกันเพื่อเปรียบเทียบ ผล CFD ไม่แทนแรงออกแบบ</p>}</div>
       </div>
       <h4>แรงรายชั้น · ถ่ายสู่ diaphragm และจุดต่อ</h4><table className="table"><thead><tr><th>ชั้น</th><th className="r">z</th><th className="r">p</th><th className="r">Aproj</th><th className="r">Fx</th><th className="r">Fy</th><th className="r">Mz accidental</th></tr></thead><tbody>{[...active.stories].reverse().map((story) => <tr key={story.story}><td>{story.story}</td><td className="r num">{fmt(story.z, 2)}</td><td className="r num">{fmt(story.pressure, 3)}</td><td className="r num">{fmt(story.projectedArea, 2)}</td><td className="r num">{fmt(story.force[0], 1)}</td><td className="r num">{fmt(story.force[1], 1)}</td><td className="r num">{fmt(story.torsion, 1)}</td></tr>)}</tbody></table>
       <h4>รายการคำนวณ Input → Equation → Substitution → Result</h4><ol className="wind-steps">{active.steps.map((step) => <li key={step.title}><strong>{step.title}</strong><code>{step.equation}</code><span>{step.substitution}</span><b>{step.result}</b></li>)}</ol>
