@@ -1,4 +1,5 @@
 import type { CfdWindSummary } from './windCfd';
+import type { WindCodeResult } from './windEngine';
 
 // UCC STRUCT model schema v1 — units: kN, m, kPa (kN/m²)
 // Global axes: X, Y horizontal, Z up.
@@ -302,6 +303,8 @@ export interface FoundationAssignment {
 
 export interface ModelMeta {
   cfdWind?: Record<string, { summary: CfdWindSummary; stale?: boolean }>;
+  /** Code-based design wind cases. CFD remains a separate reference result. */
+  windEngine?: Record<string, { result: WindCodeResult; stale?: boolean }>;
   foundations?: FoundationAssignment[];
   ptErrors?: string[];
   mode?: 'building' | 'general' | 'bridge';

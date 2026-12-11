@@ -343,7 +343,7 @@ const MODULES: [string, string, string, string][] = [
   ['stair', 'Stair', 'ถ่ายแรงบันไดลงคาน', 'ใช้ได้ในแถบแก้ไข'],
   ['pile', 'Pile Group', 'แรงต่อต้น, เข็มเยื้องศูนย์', 'P2'],
   ['detail', 'Concrete Detail', 'Strut-and-Tie: pile cap, คานลึก', 'P3'],
-  ['wind', 'Wind CFD', 'นำเข้าแรงดันลมจากการจำลอง', 'P3'],
+  ['wind', 'Wind Engine', 'แรงออกแบบตาม มยผ./ASCE + CFD cross-check', '0.10'],
   ['connection', 'Steel Connection', 'จุดต่อเหล็กด้วย FEM', 'P4'],
   ['prestress', 'Prestress', 'PT slab, คานอัดแรง', 'P4'],
 ];

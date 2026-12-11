@@ -20,6 +20,7 @@ export default function LateralResults({ model, caseId, onCase }: { model: Model
   }
   const lateral = model.meta?.lateral;
   const cfd = model.meta?.cfdWind?.[caseId];
+  const codeWind = model.meta?.windEngine?.[caseId];
   const wind = (caseId === 'WX' || caseId === 'WY') ? lateral?.wind : undefined;
   const seismic = caseId.startsWith('E') ? lateral?.seismic : undefined;
   const denominator = seismic?.levels.reduce((sum, row) => sum + row.W * row.z ** seismic.k, 0);
@@ -46,7 +47,12 @@ export default function LateralResults({ model, caseId, onCase }: { model: Model
       <p>ที่มา CFD 3 มิติ · ลมพัดไปทาง {cfd.summary.input.direction} ที่ {fmt(cfd.summary.input.speed, 1)} m/s</p>
       {cfd.stale ? <p className="warn">กรอบหรือระดับชั้นเปลี่ยนแล้ว คำนวณ CFD ใหม่ก่อนใช้แรง</p> : <CfdPressures summary={cfd.summary} />}
     </>}
-    {!wind && !seismic && !cfd && totals.size > 0 && <p>แรงที่ระบุในโมเดล · ไม่มีตัวแปรวิธีสถิตเทียบเท่าในข้อมูลต้นทาง</p>}
+    {codeWind && <>
+      <p>ที่มา {codeWind.result.input.code} · ทิศ {codeWind.result.input.angle}° · {codeWind.result.input.method} · แรงตามมาตรฐานใช้สำหรับออกแบบ</p>
+      <p className="num">q = {fmt(codeWind.result.referencePressure, 3)} kPa · V = {fmt(codeWind.result.referenceSpeed, 1)} m/s · Cg = {fmt(codeWind.result.gustFactor, 3)}</p>
+      {codeWind.stale && <p className="warn">กรอบหรือระดับชั้นเปลี่ยนแล้ว คำนวณ Wind Engine ใหม่ก่อนใช้แรง</p>}
+    </>}
+    {!wind && !seismic && !cfd && !codeWind && totals.size > 0 && <p>แรงที่ระบุในโมเดล · ไม่มีตัวแปรวิธีสถิตเทียบเท่าในข้อมูลต้นทาง</p>}
     {totals.size === 0 ? <p>ไม่มีแรงที่จุดต่อสำหรับกรณีนี้</p> : <table className="table">
       <thead><tr><th>ชั้น / ระดับ (m)</th>{wind && <th>p (kPa)</th>}{wind && <th>พื้นที่ (m²)</th>}{wind?.method === 'dpt1311' && <th>q / รับลม / ด้านหลัง (kPa)</th>}{seismic && <th>Wᵢ (kN)</th>}<th>FX (kN)</th><th>FY (kN)</th>{cfd && <th>FZ (kN)</th>}<th>รายการแรง</th></tr></thead>
       <tbody>{[...totals].sort(([a], [b]) => b - a).map(([z, row]) => {

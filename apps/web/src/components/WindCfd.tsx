@@ -5,6 +5,8 @@ import type { CfdWorkerReply } from '../lib/windCfd.worker';
 import { fmt } from '../lib/format';
 import { NumField, SelectField } from './Fields';
 import CfdPressures from './CfdPressures';
+import WindCodePanel from './WindCodePanel';
+import type { WindCodeResult } from '@udomstr/solver';
 
 function FlowSlice({ field, speed }: { field: CfdWindField; speed: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -48,11 +50,14 @@ function FlowSlice({ field, speed }: { field: CfdWindField; speed: number }) {
 }
 
 
-export default function WindCfd({ model, onApply, onShow, onRemove, onCombos }: {
+export default function WindCfd({ model, modalPeriod, onApply, onCodeApply, onShow, onRemove, onCodeRemove, onCombos }: {
   model: Model;
+  modalPeriod?: number;
   onApply: (value: CfdWindSummary) => void;
+  onCodeApply: (value: WindCodeResult) => void;
   onShow: (caseId: string) => void;
   onRemove: (direction: CfdWindDirection) => void;
+  onCodeRemove: (caseId: string) => void;
   onCombos: () => void;
 }) {
   const [input, setInput] = useState<CfdWindInput>(() => Object.values(model.meta?.cfdWind ?? {})[0]?.summary.input ?? {
@@ -74,6 +79,7 @@ export default function WindCfd({ model, onApply, onShow, onRemove, onCombos }: 
   const alreadyApplied = !!reply && saved?.summary === reply.summary;
   const current = reply?.summary ?? saved?.summary;
   const numericFields = running === null && geometry;
+  const comparableCfd = Object.values(model.meta?.cfdWind ?? {}).find((item) => !item.stale)?.summary;
 
   useEffect(() => () => workerRef.current?.terminate(), []);
   const stop = () => {
@@ -107,6 +113,10 @@ export default function WindCfd({ model, onApply, onShow, onRemove, onCombos }: 
     }
   };
   return <>
+    <WindCodePanel model={model} modalPeriod={modalPeriod} cfd={reply?.summary ?? comparableCfd}
+      onApply={onCodeApply} onShow={onShow} onRemove={onCodeRemove} />
+    <hr className="wind-divider" />
+    <h3>CFD 3 มิติ · Reference / cross-check</h3>
     <p className="dim">จำลองลม 3 มิติรอบกรอบอาคารสี่เหลี่ยมและหลังคาราบ ด้วยความเร็วขาเข้าคงที่ ผลเป็นแรงดันเฉลี่ยสำหรับศึกษาเบื้องต้น การออกแบบตาม มยผ. ใช้กรณีลมตามมาตรฐานแยกต่างหาก</p>
     {geometry ? <p>กรอบอาคาร {fmt(geometry.maxX - geometry.minX, 1)} × {fmt(geometry.maxY - geometry.minY, 1)} × {fmt(geometry.floors.at(-1)!.z - geometry.floors[0].z, 1)} ม. · {geometry.floors.length - 1} ช่วงชั้น</p>
       : <p className="warn">ต้องมีชิ้นส่วนเชื่อมกับจุดต่ออย่างน้อยสองระดับที่กำหนดชื่อชั้นไว้ และขนาดแปลนครบทั้ง X และ Y</p>}

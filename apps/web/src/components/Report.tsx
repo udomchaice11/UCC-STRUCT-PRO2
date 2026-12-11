@@ -130,6 +130,7 @@ export default function Report({ model, params, a, ds, ops, warnings, engineer, 
   const seismicCases = model.cases.filter((c) => c.kind === 'seismic' || c.id === 'EX' || c.id === 'EY');
   const lateralCases = ['EX', 'EY', 'WX', 'WY'].filter((id) => a.cases[id]);
   const cfdCases = Object.entries(model.meta?.cfdWind ?? {}).filter(([id, item]) => !item.stale && a.cases[id]);
+  const codeWindCases = Object.entries(model.meta?.windEngine ?? {}).filter(([id, item]) => !item.stale && a.cases[id]);
   const sum = (arr: number[]) => arr.reduce((s, v) => s + v, 0);
 
   return (
@@ -278,6 +279,18 @@ export default function Report({ model, params, a, ds, ops, warnings, engineer, 
         <CfdPressures summary={summary} />
         <p>จำลองการไหล 3 มิติรอบกรอบอาคารสี่เหลี่ยมและหลังคาราบ · Lattice Boltzmann D3Q19 · แรงดันเฉลี่ยเทียบอากาศด้านข้างที่ระดับเดียวกัน</p>
         <p>แรงเฉลี่ยของผนังถ่ายสู่ระดับบนและล่างตามตำแหน่งแรง จากนั้นแบ่งให้จุดต่อริมผิว แรงหลังคาถ่ายลงจุดต่อชั้นบนสุดในแนวดิ่ง</p>
+      </section>)}
+
+      {codeWindCases.map(([id, { result: wind }]) => <section className="page" key={id}>
+        <h2>Wind Engine · {id} · {wind.input.code}</h2>
+        <p>แรงออกแบบตามมาตรฐาน · ทิศลม {wind.input.angle}° · วิธี {wind.input.method} · V {fmt(wind.referenceSpeed, 1)} m/s · q {fmt(wind.referencePressure, 3)} kPa</p>
+        <h3>Input → Equation → Substituted values → Result</h3>
+        <table><thead><tr><th>ขั้น</th><th>สมการ</th><th>แทนค่า</th><th>ผล</th></tr></thead><tbody>{wind.steps.map((step) => <tr key={step.title}><td>{step.title}</td><td>{step.equation}</td><td>{step.substitution}</td><td>{step.result}</td></tr>)}</tbody></table>
+        <h3>Cp และแรงดันตามโซนผิว</h3>
+        <table><thead><tr><th>ผิว</th><th>โซน</th><th className="r">Cp</th><th className="r">p (kPa)</th><th className="r">พื้นที่ (m²)</th></tr></thead><tbody>{wind.surfaces.map((surface) => <tr key={surface.face}><td>{surface.face}</td><td>{surface.zone}</td><td className="r">{fmt(surface.cp, 2)}</td><td className="r">{fmt(surface.pressure, 3)}</td><td className="r">{fmt(surface.area, 2)}</td></tr>)}</tbody></table>
+        <h3>แรงออกแบบที่ถ่ายสู่แต่ละชั้น</h3>
+        <table><thead><tr><th>ชั้น</th><th className="r">z (m)</th><th className="r">p (kPa)</th><th className="r">Fx (kN)</th><th className="r">Fy (kN)</th><th className="r">Mz (kN·m)</th></tr></thead><tbody>{[...wind.stories].reverse().map((story) => <tr key={story.story}><td>{story.story}</td><td className="r">{fmt(story.z, 2)}</td><td className="r">{fmt(story.pressure, 3)}</td><td className="r">{fmt(story.force[0], 1)}</td><td className="r">{fmt(story.force[1], 1)}</td><td className="r">{fmt(story.torsion, 1)}</td></tr>)}</tbody></table>
+        {wind.warnings.map((warning) => <p key={warning}>{warning}</p>)}
       </section>)}
 
       {beamExample && (

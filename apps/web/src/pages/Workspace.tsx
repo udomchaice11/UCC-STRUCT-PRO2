@@ -704,7 +704,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
       { label: 'วัสดุ · มาตรฐาน · น้ำหนักอาคาร…', run: () => openForm('materials') },
       { label: 'หน้าตัด (Frame Sections)…', run: () => openForm('sections') },
       { label: 'น้ำหนักบรรทุก ลม แผ่นดินไหว…', run: () => openForm('loads') },
-      { label: 'แรงลม CFD 3 มิติ…', run: openWindCfd },
+      { label: 'Wind Engine · Code + CFD 3 มิติ…', run: openWindCfd },
       { label: 'แผ่นดินไหว · คัดกรองกฎกระทรวง 2564…', run: () => { closeForm('loads'); openForm('seismicRegulation'); } },
       { label: 'Load Cases / Load Combinations…', run: () => openForm('loadDefinitions') },
       { label: 'กลุ่มชิ้นส่วน (Groups)…', run: () => openForm('groups') },
@@ -1122,10 +1122,12 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
         {seismicSlabWarning && <p className="warn">ตรวจมวลแผ่นดินไหวหลังเพิ่มหรือลบพื้น</p>}
         {roofWarning && <p className="warn">สูตรและแรงด้านข้างนี้ยังไม่รวมน้ำหนักและแรงลมของโครงหลังคาจั่ว</p>}
       </FloatWin>}
-      {forms.includes('windCfd') && <FloatWin title="แรงลม CFD 3 มิติ" onClose={() => closeForm('windCfd')} x={45} y={118} width={620}>
-        <Suspense fallback={<p role="status">กำลังเปิดเครื่องมือ CFD</p>}><WindCfd model={full}
+      {forms.includes('windCfd') && <FloatWin title="Wind Engine · Code + CFD 3 มิติ" onClose={() => closeForm('windCfd')} x={28} y={92} width={760}>
+        <Suspense fallback={<p role="status">กำลังเปิด Wind Engine</p>}><WindCfd model={full} modalPeriod={a?.modal?.modes[0]?.period}
           onApply={(value) => addOp({ op: 'cfdWind', direction: value.input.direction, value })}
+          onCodeApply={(value) => addOp({ op: 'codeWind', caseId: value.caseId, value })}
           onRemove={(direction) => addOp({ op: 'cfdWind', direction, value: null })}
+          onCodeRemove={(caseId) => addOp({ op: 'codeWind', caseId, value: null })}
           onShow={(caseId) => {
             chooseView('none'); closeForm('windCfd'); setLateralCase(caseId); selectResult('case', caseId); openForm('lateral');
           }}

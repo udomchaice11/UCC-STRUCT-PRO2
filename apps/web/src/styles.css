@@ -321,3 +321,17 @@ button.chip { cursor: pointer; height: 32px; }
 .cfd-flow figcaption, .cfd-key, .cfd-pressure-table caption { font-size: 12px; margin: 4px 0; }
 .cfd-speed-scale { width: min(36%, 180px); height: 8px; border-radius: 4px; background: linear-gradient(90deg, #1f4a80, #f1af4f); }
 .cfd-pressure-table caption { text-align: start; }
+.wind-divider { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+.wind-code-panel h3, .wind-code-panel h4 { margin: 10px 0 8px; }
+.wind-code-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.wind-pressure-3d { width: 100%; min-height: 370px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #071525; }
+.wind-pressure-3d canvas { display: block; width: 100%; }
+.wind-visual-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 14px 0 7px; }
+.wind-visual-toolbar label { display: flex; align-items: center; gap: 7px; }
+.wind-positive { color: #df5749; font-weight: 700; }
+.wind-negative { color: #2488d8; font-weight: 700; }
+.wind-side-by-side { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
+.wind-steps { display: grid; gap: 8px; padding-left: 23px; }
+.wind-steps li { display: grid; grid-template-columns: minmax(100px,.7fr) minmax(160px,1fr) 1.2fr 1fr; gap: 8px; align-items: baseline; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.wind-steps code { font-family: var(--mono); color: var(--accent); }
+@media (max-width: 760px) { .wind-code-grid,.wind-side-by-side { grid-template-columns: 1fr; } .wind-steps li { grid-template-columns: 1fr; } }

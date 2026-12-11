@@ -32,6 +32,7 @@ export { designPrecastWall, cutPanels, defaultPrecastWall, designStair, defaultS
 export * from './thai';
 export * from './seismicRegulation';
 export * from './windCfd';
+export * from './windEngine';
 export { findBay, panelEdgeLoads, slabLoadForCase, unsupportedSlabEdges, type Bay } from './slabs';
 export { rcmOrder } from './analyze';
 export { designPileCap, designMat, pileLayout, defaultPileCap, defaultMat, type PileCapInput, type PileCapResult, type MatInput, type MatResult, type MatColumn } from './foundations';

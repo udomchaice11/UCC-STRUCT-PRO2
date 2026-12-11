@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.9.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.10.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -53,6 +53,7 @@ Create application › Upload your static files › ลาก `index.html` ก�
 
 ## มีอะไรบ้าง
 
+- **Wind Engine 0.10.0** มยผ. 1311-50 เลือกจังหวัด/ภูมิประเทศ/ประเภทความสำคัญ วิธีสถิตหรือพลศาสตร์จากคาบ Modal และ ASCE 7-22 แบบ plug-in (Ch. 27/28/30) รองรับทิศลมทุก 15°; แสดง Cp ตามโซนผิว แรงดัน/แรงดูดด้วยสีและลูกศร 3D, animated streamlines, section plane, ตาราง Code เทียบ CFD, ถ่ายแรงสู่ story/diaphragm และสร้างชุดรวมแรงลมตามกฎกระทรวง พ.ศ. 2566 โดยแรงออกแบบใช้ผล Code ส่วน CFD เป็น cross-check เท่านั้น
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
 - **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shear และ P-Δ/P-δ แบบ iterative geometric stiffness

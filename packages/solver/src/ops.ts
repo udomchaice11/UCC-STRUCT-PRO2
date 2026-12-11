@@ -6,6 +6,7 @@ import { applyMassSource } from './massSource';
 import { applyFoundationSprings } from './foundationIteration';
 import { panelEdgeLoads } from './slabs';
 import { cfdWindCaseId, cfdWindLoads, type CfdWindDirection, type CfdWindSummary } from './windCfd';
+import { windCodeCombinations, windCodeLoads, type WindCodeResult } from './windEngine';
 import type { Combo, Fix6, FoundationAssignment, Group, LoadCase, Material, MemberDef, MemberLoad, Model, NodeDef, PtSlabLayout, Section, SlabPanel } from './types';
 
 export type ReleaseDof = 'T' | 'M2' | 'M3';
@@ -13,6 +14,7 @@ export type ReleaseDof = 'T' | 'M2' | 'M3';
 /** Model edits applied on top of a generated model (stored with the project). */
 export type Op =
   | { op: 'cfdWind'; direction: CfdWindDirection; value: CfdWindSummary | null }
+  | { op: 'codeWind'; value: WindCodeResult | null; caseId: string }
   | { op: 'foundation'; node: string; value: FoundationAssignment | null }
   | { op: 'massSource'; factors: Record<string, number> | null }
   | { op: 'ptLayout'; slab: string; layout: PtSlabLayout }
@@ -81,7 +83,12 @@ function clone(m: Model): Model {
     designGroups: m.designGroups?.map((g) => ({ ...g, members: [...g.members] })),
     cases: [...m.cases],
     combos: m.combos.map((c) => ({ ...c, factors: { ...c.factors } })),
-    meta: m.meta ? { ...m.meta, slabs: m.meta.slabs?.map((p) => ({ ...p, continuous: [...p.continuous] })) } : undefined,
+    meta: m.meta ? {
+      ...m.meta,
+      cfdWind: m.meta.cfdWind ? { ...m.meta.cfdWind } : undefined,
+      windEngine: m.meta.windEngine ? { ...m.meta.windEngine } : undefined,
+      slabs: m.meta.slabs?.map((p) => ({ ...p, continuous: [...p.continuous] })),
+    } : undefined,
   };
 }
 
@@ -375,6 +382,28 @@ export function applyOps(base: Model, ops: Op[]): { model: Model; warnings: stri
         m.meta = { ...m.meta, cfdWind };
         break;
       }
+      case 'codeWind': {
+        const id = o.caseId;
+        const windEngine = { ...m.meta?.windEngine };
+        if (o.value) {
+          if (o.value.caseId !== id || (!windEngine[id] && m.cases.some((item) => item.id === id))) {
+            warnings.push(`เพิ่ม ${id} ไม่ได้ · รหัสซ้ำหรือทิศลมไม่ตรง`);
+            break;
+          }
+          if (!windEngine[id]) m.cases.push({ id, kind: 'wind', name: `${o.value.input.code} · ${o.value.input.angle}°` });
+          windEngine[id] = { result: o.value };
+          const comboIds = new Set(m.combos.map((item) => item.id));
+          for (const combo of windCodeCombinations(m, id)) if (!comboIds.has(combo.id)) m.combos.push(combo);
+        } else {
+          if (!windEngine[id]) break;
+          delete windEngine[id];
+          m.cases = m.cases.filter((item) => item.id !== id);
+          m.combos = m.combos.filter((item) => !Object.hasOwn(item.factors, id));
+          m.nodalLoads = m.nodalLoads.filter((item) => item.case !== id);
+        }
+        m.meta = { ...m.meta, windEngine };
+        break;
+      }
       case 'loadCombo': {
         if (Object.hasOwn(o.value.factors, 'PT') && !m.cases.some((item) => item.id === 'PT')
           && (m.meta?.slabs ?? []).some((panel) => panel.type === 'post-tensioned' && panel.pt?.applyFrameLoads)) {
@@ -630,6 +659,18 @@ export function applyOps(base: Model, ops: Op[]): { model: Model; warnings: stri
       return [id, { ...record, stale: !loads }];
     }));
     m.meta = { ...m.meta, cfdWind: updated };
+  }
+  const codeWindRecords = m.meta?.windEngine;
+  if (codeWindRecords) {
+    const caseIds = new Set(Object.keys(codeWindRecords));
+    m.nodalLoads = m.nodalLoads.filter((load) => !caseIds.has(load.case));
+    const updated = Object.fromEntries(Object.entries(codeWindRecords).map(([id, record]) => {
+      const loads = windCodeLoads(m, record.result);
+      if (loads) m.nodalLoads.push(...loads);
+      else warnings.push(`${id}: กรอบอาคารหรือระดับชั้นเปลี่ยน · คำนวณ Wind Engine ใหม่ก่อน Run`);
+      return [id, { ...record, stale: !loads }];
+    }));
+    m.meta = { ...m.meta, windEngine: updated };
   }
   const ptErrors = applyPtFrameLoads(m);
   if (m.meta) m.meta = { ...m.meta, ptErrors: ptErrors.length ? ptErrors : undefined };
