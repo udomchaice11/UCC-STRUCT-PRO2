@@ -1,5 +1,7 @@
-import { dpt1311Pressure, ministerialWind, thaiSeismic, type BangkokBasinZone, type SeismicDamping, type SeismicSystem, type SiteClass, type Terrain, type WindZone } from './thai';
+import { dpt1311Pressure, ministerialWind, thaiSeismic, type BangkokBasinZone, type BasinSpectrumStandard, type SeismicDamping, type SeismicSystem, type SiteClass, type Terrain, type WindZone } from './thai';
 import type { SeismicRegulationInput } from './seismicRegulation';
+import { simplifiedWindCheck, STRUCTURAL_MATERIAL_UNIT_WEIGHTS } from './thaiStructuralRegulation';
+import { seismicLoadCombinations } from './seismicDesignRegulation';
 import type { ConcreteDesignCode } from './design';
 import type { Combo, Diaphragm, LoadCase, MemberDef, MemberLoad, Model, NodalLoad, NodeDef, Section, SlabPanel, SupportDef } from './types';
 
@@ -31,7 +33,7 @@ export interface BuildingParams {
   gableRise?: number;
   wall: { load: number; where: 'perimeter' | 'all' | 'none' };
   /**
-   * facade / diaphragm: user pressures px, py. ministerial: minimum pressures of the Ministerial Regulation B.E. 2566 clause 17.
+    * facade / diaphragm: user pressures px, py. ministerial: minimum pressures of the Ministerial Announcement B.E. 2567 clause 22.
    * dpt1311: static procedure of DPT 1311-50.
    */
   wind: {
@@ -42,7 +44,7 @@ export interface BuildingParams {
   seismic: {
     cs: number; k: number; method?: 'cs' | 'thai';
     Ss?: number; S1?: number; site?: SiteClass; Ie?: number; system?: SeismicSystem; sds?: number; sd1?: number;
-    basinZone?: BangkokBasinZone; basinDamping?: SeismicDamping;
+    basinZone?: BangkokBasinZone; basinDamping?: SeismicDamping; basinStandard?: BasinSpectrumStandard;
   };
   seismicRegulation?: SeismicRegulationInput;
   /** aci: ACI 318-19 combinations. thai2566: strength combinations of the Ministerial Regulation B.E. 2566 clause 7. */
@@ -130,7 +132,7 @@ function trapezoid(caseId: string, member: string, L: number, r: number, q: numb
   return out;
 }
 
-function buildingCombos(preset: BuildingParams['combos'], lat: string[]): Combo[] {
+function buildingCombos(preset: BuildingParams['combos'], lat: string[], seismicSystem: SeismicSystem = 'rc-imf'): Combo[] {
   const D = { DL: 1, SDL: 1 };
   const scale = (o: Record<string, number>, f: number) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * f]));
   const lateral = (id: string, f: number) => (f > 0 ? `+ ${f.toFixed(1)}${id}` : `− ${Math.abs(f).toFixed(1)}${id}`);
@@ -142,10 +144,17 @@ function buildingCombos(preset: BuildingParams['combos'], lat: string[]): Combo[
       { id: 'U2', name: '1.4D', factors: scale(D, 1.4), kind: 'strength' },
     ];
     for (const L of lat) {
-      const f = L.startsWith('W') ? 1.6 : 1.0;
-      for (const s of [1, -1]) {
-        combos.push({ id: `U${n++}`, name: `0.75(1.4D + 1.7L) ${lateral(L, s * f)}`, factors: { ...scale(D, 1.05), LL: 1.275, [L]: s * f }, kind: 'strength' });
-        combos.push({ id: `U${n++}`, name: `0.9D ${lateral(L, s * f)}`, factors: { ...scale(D, 0.9), [L]: s * f }, kind: 'strength' });
+      if (L.startsWith('E')) {
+        for (const overstrength of [false, true]) for (const row of seismicLoadCombinations(seismicSystem, overstrength)) {
+          combos.push({ id: `U${n++}`, name: `${row.equation.replace('±', row.sign > 0 ? '+' : '−')} · ${L}`,
+            factors: { ...scale(D, row.D), ...(row.L ? { LL: row.L } : {}), [L]: row.E }, kind: row.method === 'strength' ? 'strength' : 'service' });
+        }
+      } else {
+        const f = 1.6;
+        for (const s of [1, -1]) {
+          combos.push({ id: `U${n++}`, name: `0.75(1.4D + 1.7L) ${lateral(L, s * f)}`, factors: { ...scale(D, 1.05), LL: 1.275, [L]: s * f }, kind: 'strength' });
+          combos.push({ id: `U${n++}`, name: `0.9D ${lateral(L, s * f)}`, factors: { ...scale(D, 0.9), [L]: s * f }, kind: 'strength' });
+        }
       }
     }
   } else {
@@ -197,7 +206,7 @@ export function generateBuilding(raw: BuildingParams): Model {
   const nid = (i: number, j: number, k: number) => `${gx[i].label}${gy[j].label}-${storyName(k)}`;
 
   const Ec = 4700 * Math.sqrt(p.fc) * 1000; // kPa
-  const materials = [{ id: 'C', name: `คอนกรีต f'c ${p.fc} MPa`, E: Ec, G: Ec / (2 * (1 + 0.2)), gamma: 24, fc: p.fc, fy: p.fy, fys: p.fys }];
+  const materials = [{ id: 'C', name: `คอนกรีต f'c ${p.fc} MPa`, E: Ec, G: Ec / (2 * (1 + 0.2)), gamma: STRUCTURAL_MATERIAL_UNIT_WEIGHTS.reinforcedConcrete, fc: p.fc, fy: p.fy, fys: p.fys }];
   const colSec = rectSection('COL', sectionName('C', p.column.b, p.column.h), p.column.b, p.column.h);
   const beamSec = rectSection('BEAM', sectionName('B', p.beam.b, p.beam.h), p.beam.b, p.beam.h);
 
@@ -228,6 +237,8 @@ export function generateBuilding(raw: BuildingParams): Model {
   xs.forEach((_, i) => ys.forEach((_, j) => supports.push({ node: nid(i, j, 0), fix: [true, true, true, true, true, true] })));
 
   const Htot = zs[nStory];
+  const ministerialCheck = p.wind.method === 'ministerial' ? simplifiedWindCheck({ height: Htot, narrowWidth: Math.min(Lx, Ly),
+    terrain: p.wind.terrain ?? 'urban', publicArea: p.wind.publicLarge ? 1000 : 0 }) : undefined;
   const thaiWind = p.wind.method === 'ministerial' || p.wind.method === 'dpt1311';
   /** Design wind pressure (kPa) at height z in the X and Y directions */
   const dptPressure = (z: number) => dpt1311Pressure(z, Htot, { zone: p.wind.zone ?? '1', exposure: p.wind.exposure ?? 'B', Iw: p.wind.Iw ?? 1 });
@@ -236,7 +247,7 @@ export function generateBuilding(raw: BuildingParams): Model {
     if (p.wind.method === 'dpt1311') return dptPressure(z).total;
     return dir === 'x' ? p.wind.px : p.wind.py;
   };
-  const hasWind = p.wind.method !== 'none' && (thaiWind || p.wind.px > 0 || p.wind.py > 0);
+  const hasWind = p.wind.method !== 'none' && (thaiWind || p.wind.px > 0 || p.wind.py > 0) && (ministerialCheck?.eligible ?? true);
   const seismic = p.seismic;
   const seis = seismic.method === 'thai'
     ? thaiSeismic({ ...seismic, Ss: seismic.Ss ?? 0.3, S1: seismic.S1 ?? 0.1, site: seismic.site ?? 'D', Ie: seismic.Ie ?? 1, system: seismic.system ?? 'rc-imf' }, Htot)
@@ -250,7 +261,7 @@ export function generateBuilding(raw: BuildingParams): Model {
 
   const memberLoads: MemberLoad[] = [];
   const slabs: SlabPanel[] = [];
-  const slabDead = p.slab.type === 'plank' ? p.slab.plankDl + 24 * p.slab.topping : 24 * p.slab.t;
+  const slabDead = p.slab.type === 'plank' ? p.slab.plankDl + STRUCTURAL_MATERIAL_UNIT_WEIGHTS.reinforcedConcrete * p.slab.topping : STRUCTURAL_MATERIAL_UNIT_WEIGHTS.reinforcedConcrete * p.slab.t;
   const slabT = p.slab.type === 'plank' ? p.slab.topping + 0.1 : p.slab.t;
   const nx = p.xSpans.length, ny = p.ySpans.length;
   for (let k = 1; k <= nStory; k++) {
@@ -379,7 +390,7 @@ export function generateBuilding(raw: BuildingParams): Model {
   if (p.diaphragm) for (let k = 1; k <= nStory; k++) diaphragms.push({ id: `D-${storyName(k)}`, nodes: levelNodes(k) });
 
   const lat = [...(hasWind ? ['WX', 'WY'] : []), ...(hasSeis ? ['EX', 'EY'] : [])];
-  const combos = buildingCombos(p.combos, lat);
+  const combos = buildingCombos(p.combos, lat, p.seismic.system ?? 'rc-imf');
 
   const rise = p.gableRise ?? 0;
   if (Number.isFinite(rise) && rise > 0) {
@@ -435,6 +446,7 @@ export function generateBuilding(raw: BuildingParams): Model {
       seismicWeight: levelW,
       baseShear: V,
       lateral: {
+        windInputError: ministerialCheck && !ministerialCheck.eligible ? `วิธีแรงลมตาราง 7 ใช้ไม่ได้: ${ministerialCheck.reason} · ต้องใช้ มยผ. 1311-50` : undefined,
         wind: hasWind ? {
           method: p.wind.method,
           levels: zs.slice(1).map((z, k) => {
@@ -447,7 +459,8 @@ export function generateBuilding(raw: BuildingParams): Model {
         seismic: hasSeis ? {
           method: p.seismic.method ?? 'cs', Cs, k: kExp, W: Wt, V, H: Htot,
           ...(seis ? { standardRevision: 1 as const, SDS: seis.SDS, SD1: seis.SD1, T: seis.T, Sa: seis.Sa, R: seis.R, Ie: seis.Ie, Cd: seis.Cd,
-            ...(seismic.basinZone ? { basinZone: seismic.basinZone, basinDamping: seismic.basinDamping ?? 5 }
+            ...(seismic.basinZone ? { basinZone: seismic.basinZone, basinDamping: seismic.basinDamping ?? 5,
+              basinStandard: seismic.basinStandard ?? 'DPT-1301/1302-61-10-zone' }
               : seismic.sds != null || seismic.sd1 != null ? { spectralOverride: true }
               : { Ss: seismic.Ss ?? 0.3, S1: seismic.S1 ?? 0.1, site: seismic.site ?? 'D', Fa: seis.Fa, Fv: seis.Fv }),
           } : {}),
@@ -457,7 +470,7 @@ export function generateBuilding(raw: BuildingParams): Model {
         combos: p.combos ?? 'aci',
       },
       note: [
-        p.wind.method === 'ministerial' ? 'แรงลม: แรงดันขั้นต่ำตามกฎกระทรวงการออกแบบโครงสร้างอาคาร พ.ศ. 2566 ข้อ 17' : p.wind.method === 'dpt1311' ? 'แรงลม: มยผ. 1311-50 วิธีสถิต (Cg 2.0, Cp +0.8/−0.5)' : 'แรงลม: แรงดันที่ผู้ใช้กำหนด',
+        p.wind.method === 'ministerial' ? 'แรงลม: แรงดันขั้นต่ำตามประกาศการออกแบบโครงสร้างอาคาร พ.ศ. 2567 ข้อ 22 ตาราง 7' : p.wind.method === 'dpt1311' ? 'แรงลม: มยผ. 1311-50 วิธีสถิต (Cg 2.0, Cp +0.8/−0.5)' : 'แรงลม: แรงดันที่ผู้ใช้กำหนด',
         p.seismic.method === 'thai' ? 'แผ่นดินไหว: มยผ. 1301/1302-61 วิธีแรงสถิตเทียบเท่า' : 'แผ่นดินไหว: ค่า Cs ที่ผู้ใช้กำหนด',
         p.combos === 'thai2566' ? 'การรวมน้ำหนัก: กฎกระทรวง พ.ศ. 2566 ข้อ 7 (1.4D + 1.7L) ใช้คู่กับ φ ของ ACI 318-19 ซึ่งให้ผลอนุรักษ์กว่า' : 'การรวมน้ำหนัก: ACI 318-19',
       ].join(' · '),

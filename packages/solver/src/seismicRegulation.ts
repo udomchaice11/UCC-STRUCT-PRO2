@@ -1,3 +1,5 @@
+import { equivalentStaticPermitted, seismicDesignCategory, type SeismicImportanceCategory } from './seismicDesignRegulation';
+
 // Ministerial Regulation B.E. 2564, clauses 3, 4 and 6 (Government Gazette 138/16 A).
 const zoneProvinces = {
   0: 'กาฬสินธุ์ ขอนแก่น จันทบุรี ฉะเชิงเทรา ชลบุรี ชัยภูมิ ตราด นครนายก นครราชสีมา นราธิวาส บุรีรัมย์ ปราจีนบุรี ปัตตานี พัทลุง พิจิตร มหาสารคาม มุกดาหาร ยะลา ยโสธร ระยอง ร้อยเอ็ด ลพบุรี ศรีสะเกษ สกลนคร สระบุรี สระแก้ว สิงห์บุรี สุรินทร์ หนองบัวลำภู อำนาจเจริญ อุดรธานี อุบลราชธานี อ่างทอง เพชรบูรณ์'.split(' '),
@@ -32,11 +34,19 @@ export const SEISMIC_BUILDING_USES = {
 export type SeismicBuildingUse = keyof typeof SEISMIC_BUILDING_USES;
 export interface SeismicRegulationInput {
   province?: string;
+  district?: string;
   height?: number;
   stories?: number;
   area?: number;
   uses?: SeismicBuildingUse[];
   permit?: 'new' | 'transition';
+  SDS?: number;
+  SD1?: number;
+  importance?: SeismicImportanceCategory;
+  period?: number;
+  Ts?: number;
+  regular?: boolean;
+  bangkokBasin?: boolean;
 }
 
 export function seismicRegulation(input: SeismicRegulationInput = {}) {
@@ -69,5 +79,13 @@ export function seismicRegulation(input: SeismicRegulationInput = {}) {
   }
 
   const scope = reasons.length ? 'in-scope' : missing.length ? 'pending' : 'outside';
-  return { zone, scope, reasons, missing, needsForce: scope === 'in-scope' && (zone === 2 || zone === 3), needsDetailing: scope === 'in-scope' };
+  const hasCategoryInput = input.SDS !== undefined && input.SD1 !== undefined && input.importance !== undefined;
+  const category = hasCategoryInput ? seismicDesignCategory({ SDS: input.SDS!, SD1: input.SD1!, importance: input.importance!,
+    T: input.period, Ts: input.Ts, bangkokBasin: input.bangkokBasin }) : undefined;
+  const analysis = category && input.height !== undefined && input.stories !== undefined && input.period !== undefined && input.Ts !== undefined
+    ? equivalentStaticPermitted({ category: category.category, height: input.height, stories: input.stories,
+      importance: input.importance!, regular: input.regular ?? false, bangkokBasin: input.bangkokBasin ?? false, T: input.period, Ts: input.Ts })
+    : undefined;
+  return { zone, scope, reasons, missing, needsForce: scope === 'in-scope' && (zone === 2 || zone === 3), needsDetailing: scope === 'in-scope',
+    designCategory: category, equivalentStatic: analysis };
 }

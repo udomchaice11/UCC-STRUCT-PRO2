@@ -31,7 +31,7 @@ export default function LateralResults({ model, analysis, caseId, onCase }: { mo
       {options.map((id) => <option key={id} value={id}>{id} · {model.cases.find((item) => item.id === id)?.name ?? 'ไม่มีกรณีนี้'}</option>)}
     </select></label>
     {wind && <>
-      <p>ที่มา {({ ministerial: 'กฎกระทรวง พ.ศ. 2566 ข้อ 17', dpt1311: 'มยผ. 1311-50 วิธีสถิต', facade: 'แรงดันที่ผู้ใช้กำหนด · ด้านรับลม', diaphragm: 'แรงดันที่ผู้ใช้กำหนด · กระจายที่ระดับพื้น' } as Record<string, string>)[wind.method] ?? wind.method}</p>
+      <p>ที่มา {({ ministerial: 'ประกาศ พ.ศ. 2567 ข้อ 22 ตาราง 7', dpt1311: 'มยผ. 1311-50 วิธีสถิต', facade: 'แรงดันที่ผู้ใช้กำหนด · ด้านรับลม', diaphragm: 'แรงดันที่ผู้ใช้กำหนด · กระจายที่ระดับพื้น' } as Record<string, string>)[wind.method] ?? wind.method}</p>
       <p className="num">F = p × พื้นที่รับลมของชั้น</p>
       {wind.method === 'dpt1311' && <p>p มาจาก Iw × q × Ce × Cg × Cp โดยรวมด้านรับลมและด้านหลังอาคาร</p>}
     </>}

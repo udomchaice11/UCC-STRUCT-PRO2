@@ -346,7 +346,7 @@ export const benchmarks: Benchmark[] = [
       let wDL = 0, wSDL = 0;
       for (const mem of m.members) {
         const a = nodes.get(mem.i)!, b = nodes.get(mem.j)!;
-        wDL += 24 * secs.get(mem.section)!.A * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+        wDL += (m.materials.find((material) => material.id === mem.material)?.gamma ?? 24) * secs.get(mem.section)!.A * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
       }
       for (const l of m.memberLoads) {
         if (l.dir !== 'GZ') continue;

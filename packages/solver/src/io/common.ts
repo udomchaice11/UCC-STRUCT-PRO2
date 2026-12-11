@@ -38,7 +38,7 @@ export class ModelBuilder {
   combos: Combo[] = [];
   groups: { name: string; members: string[] }[] = [];
   diaphragms: { id: string; nodes: string[] }[] = [];
-  material = { id: 'C', name: "คอนกรีต f'c 24 MPa", E: 4700 * Math.sqrt(24) * 1000, G: (4700 * Math.sqrt(24) * 1000) / 2.4, gamma: 24, fc: 24, fy: 390, fys: 235 };
+  material = { id: 'C', name: "คอนกรีต f'c 24 MPa", E: 4700 * Math.sqrt(24) * 1000, G: (4700 * Math.sqrt(24) * 1000) / 2.4, gamma: 23.5, fc: 24, fy: 390, fys: 235 };
   stories: { name: string; z: number }[] | null = null;
   grids: { x: { label: string; x: number }[]; y: { label: string; y: number }[] } | null = null;
   warnings: string[] = [];

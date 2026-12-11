@@ -1,4 +1,4 @@
-import { LIVE_LOADS, SEISMIC_SYSTEMS, WIND_ZONES, kgToKpa, type BangkokBasinZone, type BuildingParams, type Model, type SeismicDamping, type SeismicSystem, type SiteClass, type WindZone } from '@udomstr/solver';
+import { LIVE_LOADS, SEISMIC_SYSTEMS, WIND_ZONES, kgToKpa, type BangkokBasinZone, type BasinSpectrumStandard, type BuildingParams, type Model, type SeismicDamping, type SeismicSystem, type SiteClass, type WindZone } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 import { NumField, Seg, SelectField, Toggle } from './Fields';
 import { dptSeismicStandard } from './SeismicRegulation';
@@ -7,12 +7,12 @@ type Set = <K extends keyof BuildingParams>(k: K, v: BuildingParams[K]) => void;
 const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 } as const;
 const note = { margin: 0, fontSize: 12.5 } as const;
 
-/** Live load picked from the Ministerial Regulation B.E. 2566 table. */
+/** Live load picked from the Ministerial Announcement B.E. 2567 table. */
 export function LivePreset({ p, set }: { p: BuildingParams; set: Set }) {
   const match = LIVE_LOADS.find((x) => Math.abs(kgToKpa(x.kg) - p.ll) < 0.01 && !x.group.startsWith('หลังคา'));
   return (
     <div className="field">
-      <label htmlFor="ll-preset">น้ำหนักจรตามกฎกระทรวง พ.ศ. 2566</label>
+      <label htmlFor="ll-preset">น้ำหนักจรตามประกาศ พ.ศ. 2567</label>
       <select id="ll-preset" className="input" value={match?.id ?? ''} onChange={(e) => { const it = LIVE_LOADS.find((x) => x.id === e.target.value); if (it) set('ll', Math.round(kgToKpa(it.kg) * 100) / 100); }}>
         <option value="">กำหนดเอง ({fmt(p.ll, 2)} kN/m²)</option>
         {[...new Set(LIVE_LOADS.filter((x) => !x.group.startsWith('หลังคา')).map((x) => x.group))].map((g) => (
@@ -35,7 +35,7 @@ export function LateralFields({ p, set, model }: { p: BuildingParams; set: Set; 
         options={[{ v: 'aci', l: 'ACI 318-19 · 1.2D + 1.6L' }, { v: 'thai2566', l: 'กฎกระทรวง พ.ศ. 2566 · 1.4D + 1.7L' }]} />
       <SelectField<BuildingParams['wind']['method']> label="แรงลม" value={w.method} onChange={(v) => set('wind', { ...w, method: v })}
         options={[
-          { v: 'ministerial', l: 'กฎกระทรวง พ.ศ. 2566 ข้อ 17 (อาคารสูงไม่เกิน 40 m)' },
+          { v: 'ministerial', l: 'ประกาศ พ.ศ. 2567 ข้อ 22 ตาราง 7 (H≤40 m, H≤3B)' },
           { v: 'dpt1311', l: 'มยผ. 1311-50 วิธีสถิต' },
           { v: 'diaphragm', l: 'กำหนดแรงดันเอง · ผ่าน diaphragm' },
           { v: 'facade', l: 'กำหนดแรงดันเอง · ที่ผนังด้านรับลม' },
@@ -48,6 +48,7 @@ export function LateralFields({ p, set, model }: { p: BuildingParams; set: Set; 
           <p className="dim" style={note}>แรงดัน {w.terrain === 'open' ? '1.0 / 1.2 / 1.6' : '0.6 / 0.8 / 1.2'} kN/m² ที่ความสูง ≤10 / 10–20 / 20–40 m ใช้ได้กับอาคารรูปทรงสี่เหลี่ยม สูงไม่เกิน 3 เท่าของด้านแคบ</p>
         </>
       )}
+      {lat?.windInputError && <p className="warn" role="alert">{lat.windInputError}</p>}
       {w.method === 'dpt1311' && (
         <>
           <SelectField<WindZone> label="กลุ่มความเร็วลม (ตาราง 2.2 ตามจังหวัด)" value={w.zone ?? '1'} onChange={(v) => set('wind', { ...w, zone: v })} options={(Object.keys(WIND_ZONES) as WindZone[]).map((z) => ({ v: z, l: WIND_ZONES[z].label }))} />
@@ -73,11 +74,13 @@ export function LateralFields({ p, set, model }: { p: BuildingParams; set: Set; 
         </div>
       ) : (
         <>
-          <SelectField<BangkokBasinZone | 'mapped' | 'legacy'> label="แหล่งสเปกตรัมแผ่นดินไหว" value={spectrum}
+           <SelectField<BangkokBasinZone | 'mapped' | 'legacy'> label="แหล่งสเปกตรัมแผ่นดินไหว" value={spectrum}
             onChange={(v) => set('seismic', { ...s, basinZone: typeof v === 'number' ? v : undefined,
               sds: v === 'legacy' ? s.sds : undefined, sd1: v === 'legacy' ? s.sd1 : undefined })}
             options={[{ v: 'mapped', l: 'นอกแอ่งกรุงเทพฯ · กรอก Ss/S1 ตามอำเภอ' },
-              ...([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as BangkokBasinZone[]).map((zone) => ({ v: zone, l: `แอ่งกรุงเทพฯ · โซน ${zone}` })),
+               ...([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as BangkokBasinZone[])
+                 .filter((zone) => s.basinStandard !== 'MOI-2564-7-zone' || zone <= 7)
+                 .map((zone) => ({ v: zone, l: `แอ่งกรุงเทพฯ · โซน ${zone}` })),
               ...(legacySpectrum ? [{ v: 'legacy' as const, l: 'ค่า SDS/SD1 ที่กรอกไว้ในโครงการเดิม' }] : []),
             ]} />
           {spectrum === 'mapped' && <div style={grid2}>
@@ -86,9 +89,14 @@ export function LateralFields({ p, set, model }: { p: BuildingParams; set: Set; 
             <SelectField<SiteClass> label="ชั้นดิน" value={s.site ?? 'D'} onChange={(v) => set('seismic', { ...s, site: v })} options={(['A', 'B', 'C', 'D', 'E'] as SiteClass[]).map((c) => ({ v: c, l: `ประเภท ${c}` }))} />
           </div>}
           {s.basinZone !== undefined && <>
+             <SelectField<BasinSpectrumStandard> label="เกณฑ์แบ่งโซนแอ่งกรุงเทพฯ" value={s.basinStandard ?? 'DPT-1301/1302-61-10-zone'}
+               onChange={(basinStandard) => set('seismic', { ...s, basinStandard,
+                 basinZone: basinStandard === 'MOI-2564-7-zone' && (s.basinZone ?? 1) > 7 ? 5 : s.basinZone })}
+               options={[{ v: 'MOI-2564-7-zone', l: 'ประกาศกระทรวงมหาดไทย พ.ศ. 2564 · 7 โซน' },
+                 { v: 'DPT-1301/1302-61-10-zone', l: 'มยผ. 1301/1302-61 ฉบับปรับปรุง · 10 โซน' }]} />
             <SelectField<SeismicDamping> label="อัตราส่วนความหน่วงของโครงสร้าง" value={s.basinDamping ?? 5} onChange={(basinDamping) => set('seismic', { ...s, basinDamping })}
               options={[{ v: 5, l: '5% · ตาราง 1.4-5' }, { v: 2.5, l: '2.5% · ตาราง 1.4-4' }]} />
-            <p className="dim" style={note}>เลือกโซนตามตำแหน่งจริงในรูป 1.4-5 โปรแกรมประมาณ Sa ระหว่างจุดในตารางแบบเชิงเส้นสำหรับคาบ 0.01–6 วินาที</p>
+             <p className="dim" style={note}>{s.basinStandard === 'MOI-2564-7-zone' ? 'เลือกโซน 1–7 ตามแผนที่/รายอำเภอในผนวก ข ของประกาศ พ.ศ. 2564' : 'เลือกโซน 1–10 ตามรูป 1.4-5 ของ มยผ. 1301/1302-61'} · โปรแกรมประมาณ Sa ระหว่างจุดในตารางแบบเชิงเส้นสำหรับคาบ 0.01–6 วินาที</p>
           </>}
           <SelectField<number> label="ความสำคัญ Ie" value={s.Ie ?? 1} onChange={(v) => set('seismic', { ...s, Ie: v })} options={[{ v: 1, l: 'I, II · 1.0' }, { v: 1.25, l: 'III · 1.25' }, { v: 1.5, l: 'IV · 1.5' }]} />
           <SelectField<SeismicSystem> label="ระบบโครงสร้าง (R)" value={s.system ?? 'rc-imf'} onChange={(v) => set('seismic', { ...s, system: v })} options={(Object.keys(SEISMIC_SYSTEMS) as SeismicSystem[]).map((k) => ({ v: k, l: `${SEISMIC_SYSTEMS[k].label} · R ${SEISMIC_SYSTEMS[k].R}` }))} />
@@ -106,7 +114,7 @@ export function LateralFields({ p, set, model }: { p: BuildingParams; set: Set; 
       {lat?.seismic && (
         <div className="eq" style={{ fontFamily: 'var(--mono)', fontSize: 12.5, padding: 10, borderRadius: 8, background: 'var(--bg2)', border: '1px solid var(--line)', whiteSpace: 'pre-wrap' }}>
           {[
-            lat.seismic.basinZone ? `แอ่งกรุงเทพฯ โซน ${lat.seismic.basinZone} · ความหน่วง ${lat.seismic.basinDamping}%` : '',
+             lat.seismic.basinZone ? `แอ่งกรุงเทพฯ โซน ${lat.seismic.basinZone} · ${lat.seismic.basinStandard === 'MOI-2564-7-zone' ? 'ประกาศ 7 โซน' : 'มยผ. 10 โซน'} · ความหน่วง ${lat.seismic.basinDamping}%` : '',
             lat.seismic.Fa !== undefined ? `Fa ${fmt(lat.seismic.Fa, 2)} · Fv ${fmt(lat.seismic.Fv ?? 0, 2)}` : '',
             lat.seismic.SDS !== undefined ? `SDS ${fmt(lat.seismic.SDS, 3)} g · SD1 ${fmt(lat.seismic.SD1 ?? 0, 3)} g` : '',
             lat.seismic.T !== undefined ? `H ${fmt(lat.seismic.H, 1)} m · T ${fmt(lat.seismic.T, 2)} s · Sa ${fmt(lat.seismic.Sa ?? 0, 3)} g · R ${lat.seismic.R} · Ie ${lat.seismic.Ie}` : '',

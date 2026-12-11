@@ -1,4 +1,4 @@
-// Thai loading rules: live loads and wind pressures of the Ministerial Regulation on structural design B.E. 2566 (2023),
+// Thai loading rules: live loads and wind pressures of the Ministerial Announcement on structural design B.E. 2567 (2024),
 // wind per DPT 1311-50, and equivalent static seismic forces per DPT 1301/1302-61.
 // Units: kN, m, kPa. 1 kg/m² = 0.00980665 kPa.
 
@@ -6,7 +6,7 @@ const KG = 0.00980665;
 
 export interface LiveLoadItem { id: string; group: string; name: string; kg: number }
 
-/** Minimum live loads, Ministerial Regulation B.E. 2566 clause 11 (kg/m²). */
+/** Minimum live loads, Ministerial Announcement B.E. 2567 clause 12 (kg/m²). */
 export const LIVE_LOADS: LiveLoadItem[] = [
   { id: 'res-room', group: 'ที่อยู่อาศัย', name: 'บ้าน ห้องพัก ห้องนอน', kg: 200 },
   { id: 'res-hall', group: 'ที่อยู่อาศัย', name: 'โรงแรม อาคารชุด หอพัก: โถง บันได ทางเดิน', kg: 400 },
@@ -40,14 +40,18 @@ export const LIVE_LOADS: LiveLoadItem[] = [
 
 export const kgToKpa = (kg: number) => kg * KG;
 
-/** Live load reduction of clause 13: the roof is not reduced, the floors below 10 %, 20 % … 50 %. */
+/**
+ * Live-load reduction by number of supported floors, Ministerial Announcement B.E. 2567 clause 18, Table 4.
+ * Pass 0 for roof/top floor, 1 for the floor immediately below, etc.  The top three floors are not reduced;
+ * the fourth through seventh floors are reduced 10/20/30/40%, and the eighth and lower floors are capped at 50%.
+ */
 export function liveLoadReduction(floorsBelowRoof: number): number {
-  return Math.min(0.5, Math.max(0, floorsBelowRoof) * 0.1);
+  return Math.round(Math.min(0.5, Math.max(0, Math.floor(floorsBelowRoof) - 2) * 0.1) * 10) / 10;
 }
 
 export type Terrain = 'urban' | 'open';
 
-/** Minimum wind pressure of clause 17 (buildings up to 40 m, height ≤ 3 × narrowest width), kPa. */
+/** Minimum wind pressure of clause 22/Table 7 (buildings up to 40 m, height ≤ 3 × narrowest width), kPa. */
 export function ministerialWind(z: number, terrain: Terrain, publicLarge = false): number {
   const t = terrain === 'urban' ? [0.6, 0.8, 1.2] : [1.0, 1.2, 1.6];
   const p = z <= 10 ? t[0] : z <= 20 ? t[1] : t[2];
@@ -96,14 +100,42 @@ const interp = (xs: number[], ys: number[], x: number) => {
 };
 
 export const SEISMIC_SYSTEMS = {
-  'rc-omf': { label: 'โครงต้านแรงดัด คสล. ธรรมดา (OMF)', R: 3, Cd: 2.5, Ct: 0.02 },
-  'rc-imf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวปานกลาง (IMF)', R: 5, Cd: 4.5, Ct: 0.02 },
-  'rc-smf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวพิเศษ (SMF)', R: 8, Cd: 5.5, Ct: 0.02 },
-  'steel-omf': { label: 'โครงต้านแรงดัดเหล็ก ธรรมดา', R: 3.5, Cd: 3, Ct: 0.03 },
+  'rc-omf': { label: 'โครงต้านแรงดัด คสล. ธรรมดา (OMF)', R: 3, Omega0: 3, Cd: 2.5, Ct: 0.02 },
+  'rc-imf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวปานกลาง (IMF)', R: 5, Omega0: 3, Cd: 4.5, Ct: 0.02 },
+  'rc-smf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวพิเศษ (SMF)', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.02 },
+  'steel-omf': { label: 'โครงต้านแรงดัดเหล็ก ธรรมดา', R: 3.5, Omega0: 3, Cd: 3, Ct: 0.03 },
+  'steel-imf': { label: 'โครงต้านแรงดัดเหล็ก ความเหนียวปานกลาง', R: 4.5, Omega0: 3, Cd: 4, Ct: 0.03 },
+  'steel-smf': { label: 'โครงต้านแรงดัดเหล็ก ความเหนียวพิเศษ', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.03 },
+  'rc-special-wall': { label: 'กำแพงรับแรงเฉือน คสล. รายละเอียดพิเศษ', R: 5, Omega0: 2.5, Cd: 5, Ct: 0.02 },
+  'rc-ordinary-wall': { label: 'กำแพงรับแรงเฉือน คสล. ธรรมดา', R: 4, Omega0: 2.5, Cd: 4, Ct: 0.02 },
+  'steel-special-cbf': { label: 'โครงแกงแนงเหล็กตรงศูนย์แบบพิเศษ', R: 6, Omega0: 2, Cd: 5, Ct: 0.03 },
+  'steel-ebf': { label: 'โครงแกงแนงเหล็กเยื้องศูนย์', R: 8, Omega0: 2, Cd: 4, Ct: 0.03 },
 } as const;
 export type SeismicSystem = keyof typeof SEISMIC_SYSTEMS;
 export type BangkokBasinZone = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type GazetteBasinZone = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type BasinSpectrumStandard = 'DPT-1301/1302-61-10-zone' | 'MOI-2564-7-zone';
 export type SeismicDamping = 2.5 | 5;
+
+/** Locations explicitly assigned to the seven Bangkok-basin zones in Annex B of the B.E. 2564 announcement. */
+export const GAZETTE_BASIN_LOCATIONS: { province: string; district?: string; zone: GazetteBasinZone }[] = [
+  { province: 'เพชรบุรี', district: 'ชะอำ', zone: 1 },
+  ...['ปากท่อ', 'วัดเพลง', 'เมืองราชบุรี'].map((district) => ({ province: 'ราชบุรี', district, zone: 1 as const })),
+  ...['ดำเนินสะดวก', 'บางแพ'].map((district) => ({ province: 'ราชบุรี', district, zone: 2 as const })),
+  ...['สามพราน', 'พุทธมณฑล', 'นครชัยศรี', 'ดอนตูม', 'บางเลน', 'เมืองนครปฐม'].map((district) => ({ province: 'นครปฐม', district, zone: 2 as const })),
+  { province: 'สมุทรสาคร', zone: 3 }, { province: 'สมุทรสงคราม', zone: 3 },
+  { province: 'นนทบุรี', zone: 4 },
+  { province: 'กรุงเทพมหานคร', zone: 5 }, { province: 'สมุทรปราการ', zone: 5 },
+  ...['ลาดบัวหลวง', 'บางไทร', 'บางปะอิน', 'วังน้อย', 'เสนา', 'อุทัย', 'ผักไห่', 'บางซ้าย', 'บางบาล', 'เมืองพระนครศรีอยุธยา']
+    .map((district) => ({ province: 'พระนครศรีอยุธยา', district, zone: 6 as const })),
+  ...['คลองหลวง', 'ธัญบุรี', 'เมืองปทุมธานี', 'ลาดหลุมแก้ว', 'ลำลูกกา', 'สามโคก', 'หนองเสือ']
+    .map((district) => ({ province: 'ปทุมธานี', district, zone: 7 as const })),
+];
+
+/** Resolve an Annex-B seven-zone assignment. Whole-province rows do not require a district. */
+export function gazetteBasinZone(province?: string, district?: string): GazetteBasinZone | undefined {
+  return GAZETTE_BASIN_LOCATIONS.find((item) => item.province === province && (!item.district || item.district === district))?.zone;
+}
 
 // DPT 1301/1302-61 (first revision), equivalent static spectra, Tables 1.4-4 and 1.4-5.
 const basinPeriods = [0.01, 0.2, 0.5, 1, 2, 3, 4, 5, 6];
@@ -151,6 +183,8 @@ export interface ThaiSeismicInput {
   sd1?: number;
   basinZone?: BangkokBasinZone;
   basinDamping?: SeismicDamping;
+  /** Explicitly distinguishes the legally promulgated 7-zone annex from the 10-zone DPT standard. */
+  basinStandard?: BasinSpectrumStandard;
 }
 
 /** Equivalent static coefficients of DPT 1301/1302-61 for a building of height H (m). */
@@ -158,6 +192,9 @@ export function thaiSeismic(inp: ThaiSeismicInput, H: number) {
   const sys = SEISMIC_SYSTEMS[inp.system];
   const Fa = interp([0.25, 0.5, 0.75, 1.0, 1.25], FA[inp.site], inp.Ss);
   const Fv = interp([0.1, 0.2, 0.3, 0.4, 0.5], FV[inp.site], inp.S1);
+  if (inp.basinStandard === 'MOI-2564-7-zone' && inp.basinZone && inp.basinZone > 7) {
+    throw new Error('ประกาศกระทรวงมหาดไทย พ.ศ. 2564 ใช้แอ่งกรุงเทพฯ 7 โซน; เลือกโซน 1–7 เท่านั้น');
+  }
   const spectrum = inp.basinZone ? basinSpectra[inp.basinDamping === 2.5 ? 2.5 : 5][inp.basinZone - 1] : undefined;
   const SDS = spectrum?.[1] ?? inp.sds ?? (2 / 3) * Fa * inp.Ss;
   const SD1 = spectrum?.[3] ?? inp.sd1 ?? (2 / 3) * Fv * inp.S1;
@@ -168,5 +205,6 @@ export function thaiSeismic(inp: ThaiSeismicInput, H: number) {
     : T > Ts ? SD1 / T : SD1 > SDS ? interp([0.2, 1], [SDS, SD1], T) : SDS;
   const Cs = tableOutOfRange ? 0 : Math.max((Sa * inp.Ie) / sys.R, 0.01);
   const k = T <= 0.5 ? 1 : T >= 2.5 ? 2 : 1 + (T - 0.5) / 2;
-  return { Fa, Fv, SDS, SD1, T, Ts, Sa, Cs, k, R: sys.R, Cd: sys.Cd, Ie: inp.Ie, tableOutOfRange };
+  return { Fa, Fv, SDS, SD1, T, Ts, Sa, Cs, k, R: sys.R, Omega0: sys.Omega0, Cd: sys.Cd, Ie: inp.Ie,
+    basinStandard: inp.basinStandard ?? (inp.basinZone ? 'DPT-1301/1302-61-10-zone' : undefined), tableOutOfRange };
 }

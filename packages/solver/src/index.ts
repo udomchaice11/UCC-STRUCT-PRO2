@@ -30,6 +30,8 @@ export { memberAxes, memberEnds, type Vec3 } from './frame';
 export * as io from './io';
 export { designPrecastWall, cutPanels, defaultPrecastWall, designStair, defaultStair, type PrecastWallInput, type PrecastWallResult, type PanelResult, type Opening, type StairInput, type StairResult } from './precast';
 export * from './thai';
+export * from './thaiStructuralRegulation';
+export * from './seismicDesignRegulation';
 export * from './seismicRegulation';
 export * from './foundationRegulation';
 export * from './windCfd';

@@ -16,6 +16,8 @@ export interface WindCodeInput {
   province?: ThaiProvince;
   terrain: WindTerrain;
   importanceCategory: 'low' | 'normal' | 'high';
+  /** Occupancy used only for the B.E. 2567 clause 24 peak-acceleration limit. */
+  occupancy?: 'residential' | 'commercial';
   method: WindMethod;
   /** ASCE 7-22 basic wind speed, m/s. */
   basicSpeed?: number;
@@ -78,6 +80,8 @@ export interface WindCodeResult {
     gustFactor: number;
     loadScale: number;
     deflectionLimit: number;
+    clause24Applicable: boolean;
+    accelerationLimit: number;
     source: string;
   };
   designBasis: 'code';
@@ -281,9 +285,11 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
     const service = dptPlugin(input, top, H, breadth, 'service');
     const strengthCoefficient = topCode.Iw * topCode.q * topCode.Cg;
     const serviceCoefficient = service.Iw * service.q * service.Cg;
+    const clause24Applicable = H > 80 || H > 3 * breadth;
     serviceability = { importanceFactor: 0.75, referenceSpeed: service.speed, referencePressure: service.q, gustFactor: service.Cg,
       loadScale: serviceCoefficient / strengthCoefficient, deflectionLimit: H / 500,
-      source: 'มยผ. 1311-50 ข้อ 3.7 · โก่งตัวรวมที่ยอดอาคารไม่เกิน H/500 ภายใต้ Iw = 0.75' };
+      clause24Applicable, accelerationLimit: input.occupancy === 'residential' ? 0.15 : 0.25,
+      source: `มยผ. 1311-50 ข้อ 3.7 · H/500 ที่ Iw=0.75${clause24Applicable ? ' · กฎกระทรวง พ.ศ. 2567 ข้อ 24 ใช้กับอาคารสูง/ชะลูดนี้' : ' · ข้อ 24 ไม่เข้าเกณฑ์ H>80 ม. หรือ H>3W'}` };
   }
   const warnings: string[] = ['แรงออกแบบมาจากมาตรฐานที่เลือก; ผล CFD ใช้เพื่ออ้างอิง/ตรวจสอบเท่านั้น'];
   if (input.code === 'ASCE7-22') warnings.push('ตรวจสอบ basic wind speed, exposure, enclosure classification, topography และ GCpi กับตำแหน่งโครงการจริงก่อนออกแบบ');
