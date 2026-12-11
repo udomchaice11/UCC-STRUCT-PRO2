@@ -7,9 +7,30 @@ export const CFD_FACES = [...CFD_WALLS, 'Roof'] as const;
 type Wall = typeof CFD_WALLS[number];
 type Face = typeof CFD_FACES[number];
 export interface CfdWindInput { direction: CfdWindDirection; speed: number; density: number; resolution: 'preview' | 'standard' }
+export interface CfdPoint { x: number; y: number }
+export interface CfdContextBuilding {
+  id: string;
+  name: string;
+  footprint: CfdPoint[];
+  height: number;
+  source?: 'osm' | 'geojson' | 'survey' | 'manual';
+}
+export interface CfdSiteOrigin { lat: number; lon: number; label?: string }
+export interface CfdSiteOptions {
+  targetFootprint?: CfdPoint[];
+  contextBuildings?: CfdContextBuilding[];
+  origin?: CfdSiteOrigin;
+  attribution?: string;
+}
 export interface CfdWindGeometry {
   minX: number; maxX: number; minY: number; maxY: number;
   floors: { story: string; z: number }[];
+  /** Target envelope in global model coordinates. Falls back to the structural-node convex hull. */
+  footprint?: CfdPoint[];
+  /** Aerodynamic obstacles only. Their forces are not transferred into the structural model. */
+  contextBuildings?: CfdContextBuilding[];
+  origin?: CfdSiteOrigin;
+  attribution?: string;
 }
 export interface CfdWindSummary {
   input: CfdWindInput;
@@ -27,6 +48,7 @@ export interface CfdWindField {
   width: number; height: number; relativeZ: number;
   speed: Float32Array; along: Float32Array; across: Float32Array;
   building: { x: number; y: number; w: number; h: number };
+  obstacles?: { id: string; name: string; role: 'target' | 'context'; polygon: [number, number][]; height: number }[];
 }
 
 const tolerance = 1e-5;
@@ -35,7 +57,34 @@ const usedNodes = (model: Model) => {
   return model.nodes.filter((node) => used.has(node.id));
 };
 
-export function cfdWindGeometry(model: Model): CfdWindGeometry | undefined {
+const cross = (o: CfdPoint, a: CfdPoint, b: CfdPoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+/** Stable convex envelope used when a free-form footprint has not been supplied explicitly. */
+export function cfdConvexHull(points: CfdPoint[]): CfdPoint[] {
+  const unique = [...new Map(points.filter((p) => Number.isFinite(p.x + p.y)).map((p) => [`${p.x},${p.y}`, { x: p.x, y: p.y }])).values()]
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+  if (unique.length < 3) return unique;
+  const lower: CfdPoint[] = [], upper: CfdPoint[] = [];
+  for (const point of unique) {
+    while (lower.length >= 2 && cross(lower.at(-2)!, lower.at(-1)!, point) <= tolerance) lower.pop();
+    lower.push(point);
+  }
+  for (const point of [...unique].reverse()) {
+    while (upper.length >= 2 && cross(upper.at(-2)!, upper.at(-1)!, point) <= tolerance) upper.pop();
+    upper.push(point);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+const polygonArea = (points: CfdPoint[]) => Math.abs(points.reduce((sum, point, i) => {
+  const next = points[(i + 1) % points.length];
+  return sum + point.x * next.y - next.x * point.y;
+}, 0) / 2);
+
+const validFootprint = (points: CfdPoint[] | undefined): points is CfdPoint[] =>
+  !!points && points.length >= 3 && points.every((point) => Number.isFinite(point.x + point.y)) && polygonArea(points) > tolerance;
+
+export function cfdWindGeometry(model: Model, site: CfdSiteOptions = {}): CfdWindGeometry | undefined {
   const nodes = usedNodes(model);
   if (!nodes.length) return;
   const stories = model.meta?.stories ?? [];
@@ -47,17 +96,37 @@ export function cfdWindGeometry(model: Model): CfdWindGeometry | undefined {
   const minX = Math.min(...aboveBase.map((node) => node.x)), maxX = Math.max(...aboveBase.map((node) => node.x));
   const minY = Math.min(...aboveBase.map((node) => node.y)), maxY = Math.max(...aboveBase.map((node) => node.y));
   if (![minX, maxX, minY, maxY].every(Number.isFinite) || maxX - minX < 0.5 || maxY - minY < 0.5) return;
-  return { minX, maxX, minY, maxY, floors };
+  const automatic = cfdConvexHull(aboveBase.map(({ x, y }) => ({ x, y })));
+  const footprint = validFootprint(site.targetFootprint) ? site.targetFootprint.map((point) => ({ ...point })) : automatic;
+  if (!validFootprint(footprint)) return;
+  const height = floors.at(-1)!.z - floors[0].z;
+  const contextBuildings = (site.contextBuildings ?? []).filter((building) => validFootprint(building.footprint)
+    && Number.isFinite(building.height) && building.height > 0 && building.height <= Math.max(1000, height * 20)).map((building) => ({
+      ...building, footprint: building.footprint.map((point) => ({ ...point })),
+    }));
+  return { minX, maxX, minY, maxY, floors, footprint, contextBuildings, origin: site.origin, attribution: site.attribution };
 }
 
 export function cfdWindCaseId(direction: CfdWindDirection): string {
   return `WCFD-${direction[1]}${direction[0] === '+' ? 'P' : 'N'}`;
 }
 
-export function sameCfdWindGeometry(a: CfdWindGeometry, b: CfdWindGeometry) {
+export function sameCfdWindStructure(a: CfdWindGeometry, b: CfdWindGeometry) {
   return (['minX', 'maxX', 'minY', 'maxY'] as const).every((key) => Math.abs(a[key] - b[key]) < tolerance)
     && a.floors.length === b.floors.length && a.floors.every((floor, index) =>
       floor.story === b.floors[index].story && Math.abs(floor.z - b.floors[index].z) < tolerance);
+}
+
+const samePoints = (a: CfdPoint[] | undefined, b: CfdPoint[] | undefined) => {
+  if (!a || !b) return !a && !b;
+  return a.length === b.length && a.every((point, i) => Math.abs(point.x - b[i].x) < tolerance && Math.abs(point.y - b[i].y) < tolerance);
+};
+
+export function sameCfdWindGeometry(a: CfdWindGeometry, b: CfdWindGeometry) {
+  if (!sameCfdWindStructure(a, b) || !samePoints(a.footprint, b.footprint)) return false;
+  const aa = a.contextBuildings ?? [], bb = b.contextBuildings ?? [];
+  return aa.length === bb.length && aa.every((building, i) => building.id === bb[i].id
+    && Math.abs(building.height - bb[i].height) < tolerance && samePoints(building.footprint, bb[i].footprint));
 }
 
 const faceForces = (): Record<Face, number> => ({ 'X−': 0, 'X+': 0, 'Y−': 0, 'Y+': 0, Roof: 0 });
@@ -71,7 +140,7 @@ export function cfdWindResultant(summary: CfdWindSummary) {
 
 export function cfdWindLoads(model: Model, summary: CfdWindSummary): NodalLoad[] | undefined {
   const geometry = cfdWindGeometry(model);
-  if (!geometry || !sameCfdWindGeometry(geometry, summary.geometry) || summary.levels.length !== geometry.floors.length) return;
+  if (!geometry || !sameCfdWindStructure(geometry, summary.geometry) || summary.levels.length !== geometry.floors.length) return;
   const nodes = usedNodes(model);
   const loads: NodalLoad[] = [];
   for (const [index, floor] of geometry.floors.entries()) {
@@ -120,7 +189,41 @@ const localWalls: Record<CfdWindDirection, [Wall, Wall, Wall, Wall]> = {
   '+Y': ['Y−', 'Y+', 'X+', 'X−'], '−Y': ['Y+', 'Y−', 'X−', 'X+'],
 };
 
-/** Mean pressures on a rectangular, flat-roof envelope in a uniform inlet flow. */
+/** Point-in-polygon test. Boundary cells are intentionally treated as solid. */
+const pointInPolygon = (point: CfdPoint, polygon: CfdPoint[]) => {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i], b = polygon[j];
+    const onEdge = Math.abs(cross(b, a, point)) < tolerance
+      && point.x >= Math.min(a.x, b.x) - tolerance && point.x <= Math.max(a.x, b.x) + tolerance
+      && point.y >= Math.min(a.y, b.y) - tolerance && point.y <= Math.max(a.y, b.y) + tolerance;
+    if (onEdge) return true;
+    if ((a.y > point.y) !== (b.y > point.y)
+      && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+const flowPoint = (direction: CfdWindDirection, point: CfdPoint): CfdPoint => {
+  if (direction === '+X') return { x: point.x, y: point.y };
+  if (direction === '−X') return { x: -point.x, y: -point.y };
+  if (direction === '+Y') return { x: point.y, y: -point.x };
+  return { x: -point.y, y: point.x };
+};
+
+interface LocalBuilding {
+  id: string;
+  name: string;
+  role: 'target' | 'context';
+  footprint: CfdPoint[];
+  height: number;
+  bounds: [number, number, number, number];
+}
+
+/**
+ * D3Q19 reference CFD for an extruded free-form target and neighboring buildings.
+ * Context buildings affect the flow field but only target-envelope pressure is transferred to the model.
+ */
 export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, progress?: (fraction: number) => void): { summary: CfdWindSummary; field: CfdWindField } {
   if (!(input.speed > 0 && input.speed <= 100 && input.density >= 0.8 && input.density <= 1.6) || !CFD_WIND_DIRECTIONS.includes(input.direction)) {
     throw new Error('ตรวจความเร็วลม ความหนาแน่นอากาศ และทิศลม');
@@ -129,32 +232,70 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
   if (floors.length < 2 || floors.some((floor, i) => !Number.isFinite(floor.z) || (i > 0 && floor.z - floors[i - 1].z < tolerance))) {
     throw new Error('CFD ต้องมีอย่างน้อยสองระดับและความสูงเรียงจากล่างขึ้นบน');
   }
-  const [minX, maxX, minY, maxY] = [geometry.minX, geometry.maxX, geometry.minY, geometry.maxY];
-  const lx = maxX - minX, ly = maxY - minY, ground = floors[0].z, height = floors[floors.length - 1].z - ground;
-  const xFlow = input.direction[1] === 'X';
-  const length = xFlow ? lx : ly, breadth = xFlow ? ly : lx;
+  const ground = floors[0].z, height = floors.at(-1)!.z - ground;
+  const targetFootprint = validFootprint(geometry.footprint) ? geometry.footprint : [
+    { x: geometry.minX, y: geometry.minY }, { x: geometry.maxX, y: geometry.minY },
+    { x: geometry.maxX, y: geometry.maxY }, { x: geometry.minX, y: geometry.maxY },
+  ];
+  const makeLocal = (id: string, name: string, role: LocalBuilding['role'], footprint: CfdPoint[], buildingHeight: number): LocalBuilding => {
+    const local = footprint.map((point) => flowPoint(input.direction, point));
+    const xs = local.map((point) => point.x), ys = local.map((point) => point.y);
+    return { id, name, role, footprint: local, height: buildingHeight,
+      bounds: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] };
+  };
+  const buildings = [makeLocal('target', 'อาคารที่วิเคราะห์', 'target', targetFootprint, height),
+    ...(geometry.contextBuildings ?? []).filter((building) => validFootprint(building.footprint) && building.height > 0)
+      .map((building) => makeLocal(building.id, building.name, 'context', building.footprint, building.height))];
+  const target = buildings[0];
+  const [targetMinX, targetMaxX, targetMinY, targetMaxY] = target.bounds;
+  const length = targetMaxX - targetMinX, breadth = targetMaxY - targetMinY;
   const shortest = Math.min(length, breadth, height);
-  if (!(shortest > 0) || !Number.isFinite(length + breadth + height)) throw new Error('ตรวจขนาดกรอบอาคารสำหรับ CFD');
+  if (!(shortest > 0) || !Number.isFinite(length + breadth + height)) throw new Error('ตรวจรูปทรงอาคารสำหรับ CFD');
 
+  const siteMinX = Math.min(...buildings.map((building) => building.bounds[0]));
+  const siteMaxX = Math.max(...buildings.map((building) => building.bounds[1]));
+  const siteMinY = Math.min(...buildings.map((building) => building.bounds[2]));
+  const siteMaxY = Math.max(...buildings.map((building) => building.bounds[3]));
+  const siteHeight = Math.max(...buildings.map((building) => building.height));
   const nominal = input.resolution === 'standard' ? 10 : 7;
   let spacing = Math.max(shortest / nominal, Math.max(length, breadth, height) / 27);
   const mesh = () => {
-    const body = [length, breadth, height].map((size) => Math.round(size / spacing));
-    const padding = [Math.max(8, body[0]), Math.max(16, body[0] * 2), Math.max(8, body[1]), Math.max(7, body[2])];
+    const targetBody = [length, breadth, height].map((size) => Math.max(1, Math.round(size / spacing)));
+    const padding = [Math.max(8, targetBody[0]), Math.max(16, targetBody[0] * 2), Math.max(8, targetBody[1]), Math.max(7, targetBody[2])];
     const [up, down, side, top] = padding;
-    return { body, domain: [up + body[0] + down, body[1] + side * 2, body[2] + top], up, side };
+    const originX = siteMinX - up * spacing, originY = siteMinY - side * spacing;
+    const domain = [Math.ceil((siteMaxX - siteMinX) / spacing) + up + down,
+      Math.ceil((siteMaxY - siteMinY) / spacing) + side * 2,
+      Math.ceil(siteHeight / spacing) + top];
+    return { targetBody, domain, originX, originY };
   };
   let layout = mesh();
   while (layout.domain.reduce((a, b) => a * b) > (input.resolution === 'standard' ? 66_000 : 38_000)) {
     spacing *= 1.12;
     layout = mesh();
   }
-  const [bx, by, bz] = layout.body;
-  if (Math.min(bx, by, bz) < 4) throw new Error('กรอบอาคารเพรียวเกินกว่าตาข่าย CFD ในโหมดนี้');
-  const [nx, ny, nz] = layout.domain, x0 = layout.up, y0 = layout.side, x1 = x0 + bx, y1 = y0 + by;
+  const [bx, by, bz] = layout.targetBody;
+  if (Math.min(bx, by, bz) < 4) throw new Error('รูปทรงอาคารเพรียวเกินกว่าตาข่าย CFD ในโหมดนี้');
+  const [nx, ny, nz] = layout.domain, { originX, originY } = layout;
   const count = nx * ny * nz;
   const cell = (x: number, y: number, z: number) => (z * ny + y) * nx + x;
-  const solid = (x: number, y: number, z: number) => x >= x0 && x < x1 && y >= y0 && y < y1 && z < bz;
+  const owner = new Uint16Array(count);
+  const localBuildings = buildings.map((building, index) => ({ ...building, owner: index + 1 }));
+  for (let z = 0; z < nz; z++) {
+    const worldZ = (z + 0.5) * spacing;
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const point = { x: originX + (x + 0.5) * spacing, y: originY + (y + 0.5) * spacing };
+      for (const building of localBuildings) {
+        if (worldZ > building.height || point.x < building.bounds[0] || point.x > building.bounds[1]
+          || point.y < building.bounds[2] || point.y > building.bounds[3]) continue;
+        if (pointInPolygon(point, building.footprint)) { owner[cell(x, y, z)] = building.owner; break; }
+      }
+    }
+  }
+  const solid = (x: number, y: number, z: number) => owner[cell(x, y, z)] !== 0;
+  const targetSolid = (x: number, y: number, z: number) => owner[cell(x, y, z)] === 1;
+  if (!owner.some((value) => value === 1)) throw new Error('รูปทรงอาคารเล็กเกินกว่าตาข่าย CFD');
+
   const streams = new Int32Array(count * Q).fill(-1);
   const fluid: number[] = [];
   const inlet = new Float64Array(Q);
@@ -171,7 +312,6 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
       if (zz < 0 || solid(xx, yy, zz)) {
         streams[base + q] = base + opposite[q];
       } else if (yy < 0 || yy >= ny || zz >= nz) {
-        // Slip boundaries reflect only the velocity component normal to the boundary.
         const clipY = yy < 0 || yy >= ny, clipZ = zz >= nz;
         const reflected = directionIndex(cx[q], clipY ? -cy[q] : cy[q], clipZ ? -cz[q] : cz[q]);
         streams[base + q] = cell(xx, clipY ? y : yy, clipZ ? z : zz) * Q + reflected;
@@ -180,19 +320,21 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
   }
 
   const wallCells: number[][] = Array.from({ length: 4 * bz + 1 }, () => []);
-  for (let z = 0; z < bz; z++) {
-    for (let y = y0; y < y1; y++) {
-      wallCells[z].push(cell(x0 - 1, y, z) * Q);
-      wallCells[bz + z].push(cell(x1, y, z) * Q);
-    }
-    for (let x = x0; x < x1; x++) {
-      wallCells[2 * bz + z].push(cell(x, y0 - 1, z) * Q);
-      wallCells[3 * bz + z].push(cell(x, y1, z) * Q);
-    }
+  const sideOffsets = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+  let roofCells = 0;
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    if (!targetSolid(x, y, z)) continue;
+    if (z < bz) sideOffsets.forEach(([dx, dy], side) => {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && xx < nx && yy >= 0 && yy < ny && !solid(xx, yy, z)) wallCells[side * bz + z].push(cell(xx, yy, z) * Q);
+    });
+    if (z + 1 < nz && !solid(x, y, z + 1)) { wallCells[4 * bz].push(cell(x, y, z + 1) * Q); roofCells++; }
   }
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) wallCells[4 * bz].push(cell(x, y, bz) * Q);
+  if (!wallCells.slice(0, 4 * bz).some((cells) => cells.length) || !roofCells) throw new Error('ตาข่ายไม่สามารถอ่านผิวอาคารเป้าหมายได้');
   const wallSums = new Float64Array(wallCells.length);
-  const referenceSums = new Float64Array(bz + 1);
+  const referenceSums = new Float64Array(bz + 1), referenceCounts = new Uint32Array(bz + 1);
+  const targetX0 = Math.max(1, Math.floor((targetMinX - originX) / spacing));
+  const targetX1 = Math.min(nx - 1, Math.ceil((targetMaxX - originX) / spacing));
   const steps = Math.ceil(1.75 * nx / uInlet);
   const meanStart = Math.ceil(steps * 0.67), meanMiddle = Math.floor((steps + meanStart) / 2);
   let sampleCount = 0, firstCount = 0, lastCount = 0, firstDrag = 0, lastDrag = 0;
@@ -213,12 +355,12 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
       if (!(density > 0.8 && density < 1.2 && speedSq < 0.09)) throw new Error('สนามไหล CFD ไม่เสถียรในตาข่ายนี้');
       const common = 1 - 1.5 * speedSq;
       for (let q = 0; q < Q; q++) {
-        const target = streams[base + q];
-        if (target < 0) continue;
+        const targetPosition = streams[base + q];
+        if (targetPosition < 0) continue;
         const dot = cx[q] * ux + cy[q] * uy + cz[q] * uz;
         const equilibrium = weight[q] * density * (common + 3 * dot + 4.5 * dot * dot);
         const f = state[base + q];
-        next[target] = f + omega * (equilibrium - f);
+        next[targetPosition] = f + omega * (equilibrium - f);
       }
     }
     for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
@@ -236,10 +378,8 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
         if (row < bz) drag += sum;
         else if (row < 2 * bz) drag -= sum;
       });
-      // Use the outboard air on both sides at the same elevation as the static pressure reference.
-      // A single inlet density would include the artificial common pressure rise in this finite domain.
-      for (let z = 0; z <= bz; z++) for (let x = x0; x < x1; x++) {
-        referenceSums[z] += densityAt(cell(x, 2, z) * Q) + densityAt(cell(x, ny - 3, z) * Q);
+      for (let z = 0; z <= bz; z++) for (let x = targetX0; x < targetX1; x++) for (const y of [1, ny - 2]) {
+        if (!solid(x, y, z)) { referenceSums[z] += densityAt(cell(x, y, z) * Q); referenceCounts[z]++; }
       }
       if (step < meanMiddle) { firstDrag += drag; firstCount++; }
       else { lastDrag += drag; lastCount++; }
@@ -249,39 +389,62 @@ export function simulateCfdWind(geometry: CfdWindGeometry, input: CfdWindInput, 
   }
   const toKpa = input.density * input.speed ** 2 / (3000 * uInlet ** 2);
   const rowPressure = wallCells.map((positions, i) => {
+    if (!positions.length) return 0;
     const referenceZ = i === 4 * bz ? bz : i % bz;
-    const reference = referenceSums[referenceZ] / (2 * bx * sampleCount);
+    const reference = referenceSums[referenceZ] / Math.max(referenceCounts[referenceZ], 1);
     return (wallSums[i] / (positions.length * sampleCount) - reference) * toKpa;
   });
+  // Remove lattice-only cross-flow bias for an isolated footprint that is exactly symmetric
+  // about the incoming-flow centreline. Keep the real side force when context is present.
+  const centreY = (targetMinY + targetMaxY) / 2;
+  const crossSymmetric = target.footprint.every((point) => target.footprint.some((other) =>
+    Math.abs(other.x - point.x) < tolerance && Math.abs(other.y - (2 * centreY - point.y)) < tolerance));
+  if (buildings.length === 1 && crossSymmetric) for (let row = 0; row < bz; row++) {
+    const a = 2 * bz + row, b = 3 * bz + row;
+    const wa = wallCells[a].length, wb = wallCells[b].length;
+    const mean = (rowPressure[a] * wa + rowPressure[b] * wb) / Math.max(wa + wb, 1);
+    rowPressure[a] = mean; rowPressure[b] = mean;
+  }
   const levels = floors.map((floor) => ({ ...floor, forces: faceForces() }));
   const walls = localWalls[input.direction];
   const bands = floors.slice(1).map((floor, i) => {
     const bottom = floors[i].z, top = floor.z;
     const pressures = { 'X−': 0, 'X+': 0, 'Y−': 0, 'Y+': 0 };
+    const pressureWeights = { 'X−': 0, 'X+': 0, 'Y−': 0, 'Y+': 0 };
     for (let row = 0; row < bz; row++) {
-      const low = Math.max(bottom, ground + height * row / bz), high = Math.min(top, ground + height * (row + 1) / bz);
+      const low = Math.max(bottom, ground + spacing * row), high = Math.min(top, ground + spacing * (row + 1));
       if (low >= high) continue;
-      // Linear interpolation to the levels above and below preserves overturning about the base.
       const upperWeight = ((low + high) / 2 - bottom) / (top - bottom);
       walls.forEach((wall, side) => {
-        const integrated = rowPressure[side * bz + row] * (high - low);
-        const force = integrated * (side < 2 ? breadth : length);
-        pressures[wall] += integrated / (top - bottom);
+        const faceCells = wallCells[side * bz + row].length;
+        if (!faceCells) return;
+        const pressure = rowPressure[side * bz + row];
+        const force = pressure * faceCells * spacing * (high - low);
+        pressures[wall] += pressure * faceCells * (high - low);
+        pressureWeights[wall] += faceCells * (high - low);
         levels[i].forces[wall] += force * (1 - upperWeight);
         levels[i + 1].forces[wall] += force * upperWeight;
       });
     }
+    CFD_WALLS.forEach((wall) => { pressures[wall] /= Math.max(pressureWeights[wall], 1e-9); });
     return { story: floor.story, bottom, top, pressures };
   });
   const roofPressure = rowPressure[4 * bz];
-  levels[levels.length - 1].forces.Roof = roofPressure * lx * ly;
-  const meanA = firstDrag / firstCount, meanB = lastDrag / lastCount;
+  levels[levels.length - 1].forces.Roof = roofPressure * roofCells * spacing ** 2;
+  const meanA = firstDrag / Math.max(firstCount, 1), meanB = lastDrag / Math.max(lastCount, 1);
   const dragChange = Math.abs(meanA - meanB) / Math.max(Math.abs((meanA + meanB) / 2), 1e-9);
   const summary: CfdWindSummary = { input, geometry, mesh: [nx, ny, nz], bodyCells: [bx, by, bz], steps, sampled: sampleCount, dragChange, bands, roofPressure, levels };
 
-  const slice = Math.floor(bz / 2);
-  const field: CfdWindField = { width: nx, height: ny, relativeZ: height * (slice + 0.5) / bz,
-    speed: new Float32Array(nx * ny), along: new Float32Array(nx * ny), across: new Float32Array(nx * ny), building: { x: x0, y: y0, w: bx, h: by } };
+  const slice = Math.min(bz - 1, Math.max(0, Math.floor(bz / 2)));
+  const toGrid = (point: CfdPoint): [number, number] => [(point.x - originX) / spacing, (point.y - originY) / spacing];
+  const targetGrid = target.footprint.map(toGrid);
+  const targetXs = targetGrid.map((point) => point[0]), targetYs = targetGrid.map((point) => point[1]);
+  const field: CfdWindField = {
+    width: nx, height: ny, relativeZ: (slice + 0.5) * spacing,
+    speed: new Float32Array(nx * ny), along: new Float32Array(nx * ny), across: new Float32Array(nx * ny),
+    building: { x: Math.min(...targetXs), y: Math.min(...targetYs), w: Math.max(...targetXs) - Math.min(...targetXs), h: Math.max(...targetYs) - Math.min(...targetYs) },
+    obstacles: buildings.map((building) => ({ id: building.id, name: building.name, role: building.role, polygon: building.footprint.map(toGrid), height: building.height })),
+  };
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
     if (solid(x, y, slice)) continue;
     const base = cell(x, y, slice) * Q;

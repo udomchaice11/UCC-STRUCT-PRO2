@@ -1,3 +1,27 @@
+# Wind Engine 0.10.1 · Free-form / Urban CFD
+
+## ขอบเขตที่เพิ่ม
+
+- voxelize footprint polygon แบบเว้า/นูนเป็นอาคารเป้าหมายแบบ extruded และ voxelize อาคารข้างเคียงหลายหลังในโดเมนเดียวกัน
+- คิดสนาม wake/wind shielding จากอาคารข้างเคียง แต่ถ่ายแรงดันเข้าโมเดลเฉพาะอาคารเป้าหมาย
+- ภาพตัดสนามลมแสดง polygon ของอาคารเป้าหมายและอาคารข้างเคียงแทนกรอบสี่เหลี่ยมเพียงกรอบเดียว
+- เพิ่ม Longdo Map site locator โดยอ่าน key จาก `VITE_LONGDO_MAP_API_KEY`; ไม่มี key hard-coded
+- นำเข้า OSM building ways รอบพิกัดภายใต้ ODbL หรือ GeoJSON ของผู้ใช้ และแก้ความสูงรายอาคารก่อนคำนวณ
+- แยก Longdo เป็น basemap/location เท่านั้น ไม่ใช้หรือทำสำเนา Longdo content เป็น geometry CFD
+
+## ข้อจำกัด
+
+- CFD ยังเป็น D3Q19 BGK ตาข่าย preview/standard, อาคาร extruded หลังคาราบ และทิศ cardinal; ไม่แทน wind tunnel หรือ CFD validation-grade
+- แรงออกแบบยังมาจาก มยผ. 1311-50 / ASCE 7-22; CFD เป็น reference/cross-check
+- ทดสอบ solver อัตโนมัติแล้ว แต่ยังไม่ได้ทดสอบ Longdo/OSM และ UI จริงใน browser ในสภาพแวดล้อมนี้
+
+## การทดสอบ
+
+- Baseline 13 test files, 114 tests ผ่านทั้งหมด
+- หลังแก้ 13 test files, 115 tests ผ่านทั้งหมด รวม regression ของ concave footprint, multi-building field, shielding และ load transfer
+
+---
+
 # Wind Engine 0.10.0
 
 ## ขอบเขตที่เพิ่ม
@@ -15,7 +39,7 @@
 ## ข้อจำกัดที่ต้องยืนยันในการออกแบบจริง
 
 - ค่า basic wind speed, exposure, enclosure classification, topography, elevation และ internal pressure ของ ASCE ต้องตรวจจากตำแหน่ง/รูปทรงจริง
-- ตัวแก้ CFD D3Q19 เดิมยังใช้กรอบอาคารสี่เหลี่ยม/หลังคาราบและทิศ cardinal; การหมุนทุก 15° ในรุ่นนี้ครอบคลุม code design cases และมุมมอง 3D ไม่ใช่การหมุน CFD mesh สำหรับรูปทรงอิสระ
+- ตัวแก้ CFD D3Q19 ในรุ่น 0.10.0 ยังใช้กรอบอาคารสี่เหลี่ยม/หลังคาราบและทิศ cardinal; การหมุนทุก 15° ครอบคลุม code design cases และมุมมอง 3D ไม่ใช่การหมุน CFD mesh
 - CFD ไม่แทน wind-tunnel study และไม่เป็นแหล่ง design force
 - ยังไม่ได้ตรวจ UI ด้วย browser automation ในสภาพแวดล้อมนี้
 

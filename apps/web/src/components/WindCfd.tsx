@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CFD_WIND_DIRECTIONS, cfdWindCaseId, cfdWindGeometry, sameCfdWindGeometry,
-  type CfdWindDirection, type CfdWindField, type CfdWindInput, type CfdWindSummary, type Model } from '@udomstr/solver';
+  type CfdSiteOptions, type CfdWindDirection, type CfdWindField, type CfdWindInput, type CfdWindSummary, type Model } from '@udomstr/solver';
 import type { CfdWorkerReply } from '../lib/windCfd.worker';
 import { fmt } from '../lib/format';
 import { NumField, SelectField } from './Fields';
 import CfdPressures from './CfdPressures';
 import WindCodePanel from './WindCodePanel';
 import type { WindCodeResult } from '@udomstr/solver';
+import CfdSitePanel from './CfdSitePanel';
 
 function FlowSlice({ field, speed }: { field: CfdWindField; speed: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -36,11 +37,19 @@ function FlowSlice({ field, speed }: { field: CfdWindField; speed: number }) {
       ctx.lineTo(px + 0.13 * dx - 0.25 * dy, py + 0.13 * dy + 0.25 * dx);
       ctx.stroke();
     }
-    const y = top + (height - building.y - building.h) * scale;
-    ctx.fillStyle = '#152b3e';
-    ctx.fillRect(left + building.x * scale, y, building.w * scale, building.h * scale);
-    ctx.strokeStyle = '#ffffff';
-    ctx.strokeRect(left + building.x * scale, y, building.w * scale, building.h * scale);
+    const obstacles = field.obstacles ?? [{ id: 'target', name: 'อาคารที่วิเคราะห์', role: 'target' as const,
+      polygon: [[building.x, building.y], [building.x + building.w, building.y], [building.x + building.w, building.y + building.h], [building.x, building.y + building.h]], height: 0 }];
+    for (const obstacle of obstacles) {
+      if (!obstacle.polygon.length) continue;
+      ctx.beginPath();
+      obstacle.polygon.forEach(([x, y], index) => {
+        const px = left + x * scale, py = top + (height - y) * scale;
+        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fillStyle = obstacle.role === 'target' ? '#152b3e' : 'rgba(76, 93, 108, .78)';
+      ctx.fill(); ctx.strokeStyle = obstacle.role === 'target' ? '#ffffff' : 'rgba(255,255,255,.6)'; ctx.stroke();
+    }
   }, [field, speed]);
   return <figure className="cfd-flow">
     <canvas ref={ref} width={960} height={430} role="img" aria-label="แผนที่ความเร็วลมและลูกศรการไหลผ่านกรอบอาคารในระนาบแนวนอน" />
@@ -67,9 +76,15 @@ export default function WindCfd({ model, modalPeriod, onApply, onCodeApply, onSh
   const [running, setRunning] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [site, setSite] = useState<CfdSiteOptions>(() => {
+    const previous = Object.values(model.meta?.cfdWind ?? {})[0]?.summary.geometry;
+    return previous ? { targetFootprint: previous.footprint, contextBuildings: previous.contextBuildings,
+      origin: previous.origin, attribution: previous.attribution } : {};
+  });
   const workerRef = useRef<Worker | null>(null);
   const progressId = useId();
-  const geometry = useMemo(() => cfdWindGeometry(model), [model]);
+  const baseGeometry = useMemo(() => cfdWindGeometry(model), [model]);
+  const geometry = useMemo(() => cfdWindGeometry(model, site), [model, site]);
   const caseId = cfdWindCaseId(input.direction);
   const saved = model.meta?.cfdWind?.[caseId];
   const conflict = !saved && model.cases.some((item) => item.id === caseId);
@@ -117,9 +132,10 @@ export default function WindCfd({ model, modalPeriod, onApply, onCodeApply, onSh
       onApply={onCodeApply} onShow={onShow} onRemove={onCodeRemove} />
     <hr className="wind-divider" />
     <h3>CFD 3 มิติ · Reference / cross-check</h3>
-    <p className="dim">จำลองลม 3 มิติรอบกรอบอาคารสี่เหลี่ยมและหลังคาราบ ด้วยความเร็วขาเข้าคงที่ ผลเป็นแรงดันเฉลี่ยสำหรับศึกษาเบื้องต้น การออกแบบตาม มยผ. ใช้กรณีลมตามมาตรฐานแยกต่างหาก</p>
-    {geometry ? <p>กรอบอาคาร {fmt(geometry.maxX - geometry.minX, 1)} × {fmt(geometry.maxY - geometry.minY, 1)} × {fmt(geometry.floors.at(-1)!.z - geometry.floors[0].z, 1)} ม. · {geometry.floors.length - 1} ช่วงชั้น</p>
+    <p className="dim">จำลองลม 3 มิติรอบ footprint รูปทรงอิสระและอาคารข้างเคียง ด้วยความเร็วขาเข้าคงที่ ผลเป็นแรงดันเฉลี่ยสำหรับศึกษาเบื้องต้น การออกแบบตาม มยผ. / ASCE ใช้กรณีลมตามมาตรฐานแยกต่างหาก</p>
+    {geometry ? <p>ขอบเขตโครงสร้าง {fmt(geometry.maxX - geometry.minX, 1)} × {fmt(geometry.maxY - geometry.minY, 1)} × {fmt(geometry.floors.at(-1)!.z - geometry.floors[0].z, 1)} ม. · footprint {geometry.footprint?.length ?? 0} จุด · อาคารข้างเคียง {geometry.contextBuildings?.length ?? 0} หลัง · {geometry.floors.length - 1} ช่วงชั้น</p>
       : <p className="warn">ต้องมีชิ้นส่วนเชื่อมกับจุดต่ออย่างน้อยสองระดับที่กำหนดชื่อชั้นไว้ และขนาดแปลนครบทั้ง X และ Y</p>}
+    {baseGeometry && <CfdSitePanel base={baseGeometry} site={site} onChange={(value) => { setSite(value); setReply(null); setError(''); }} />}
     <fieldset className="cfd-inputs" disabled={!numericFields}>
       <SelectField label="ทิศที่ลมพัดไป" value={input.direction} onChange={(direction) => change({ ...input, direction })} options={CFD_WIND_DIRECTIONS.map((v) => ({ v, l: v }))} />
       <NumField label="ความเร็วลมขาเข้า" unit="m/s" min={0.1} max={100} value={input.speed} onChange={(speed) => change({ ...input, speed })} />

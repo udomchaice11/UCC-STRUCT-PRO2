@@ -60,4 +60,25 @@ describe('3D wind CFD', () => {
     expect(removed.combos.some((item) => item.id === 'W-EXAMPLE')).toBe(false);
     expect(analyze(removed).cases.DL).toBeDefined();
   });
+
+  it('voxelizes a concave footprint and resolves shielding from a neighboring building', () => {
+    const base = generateBuilding(params);
+    const targetFootprint = [
+      { x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 },
+      { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 },
+    ];
+    const isolatedGeometry = cfdWindGeometry(base, { targetFootprint })!;
+    const shieldedGeometry = cfdWindGeometry(base, { targetFootprint, contextBuildings: [{
+      id: 'upstream', name: 'Upstream shield', source: 'survey', height: 7,
+      footprint: [{ x: -5, y: -1 }, { x: -1, y: -1 }, { x: -1, y: 5 }, { x: -5, y: 5 }],
+    }] })!;
+    expect(shieldedGeometry.footprint).toHaveLength(6);
+    const input = { direction: '+X', speed: 30, density: 1.225, resolution: 'preview' } as const;
+    const isolated = simulateCfdWind(isolatedGeometry, input);
+    const shielded = simulateCfdWind(shieldedGeometry, input);
+    expect(shielded.field.obstacles).toHaveLength(2);
+    expect(shielded.field.obstacles?.[0].polygon).toHaveLength(6);
+    expect(Math.abs(cfdWindResultant(shielded.summary)[0])).toBeLessThan(Math.abs(cfdWindResultant(isolated.summary)[0]));
+    expect(cfdWindLoads(base, shielded.summary)?.length).toBeGreaterThan(0);
+  }, 45_000);
 });
