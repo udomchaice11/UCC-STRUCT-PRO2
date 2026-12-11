@@ -1,0 +1,1360 @@
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { designStrips, foundationLoads, memberEnds, memberExtreme, memberStations, memberStress, type ForceKey, type LoadResult, type Model, type Stations, type Status } from '@udomstr/solver';
+import { slabLoadForCase } from '../lib/appliedLoads';
+import { fmt } from '../lib/format';
+import { UNIT_SYS, unitOf, type UnitSys } from '../lib/units';
+import { heat, hex } from '../lib/colormap';
+import { LabelSpace } from '../lib/labelSpace';
+import { membersInSelectionBox } from '../lib/selection';
+
+export type ShellContour = 'M11' | 'M22' | 'Mmax';
+export type Display = 'none' | 'deformed' | 'beam-deflection' | 'stress' | 'design' | ForceKey | ShellContour;
+export type ReactionView = { component: number; mode: 'color' | 'bars' };
+export const REACTION_COMPONENTS = ['FX', 'FY', 'FZ', 'MX', 'MY', 'MZ'] as const;
+export type ViewPreset = '3d' | 'top' | 'front' | 'side';
+export type LabelDensity = 'auto' | 'selection' | 'off';
+export interface Legend { min: number; max: number; key: ForceKey | ShellContour | 'stress' | 'design' | 'defl' }
+export interface ViewOpts { extrude: boolean; shrink: boolean; grid: boolean; stories: boolean; axes: boolean; slabs: boolean; memberLabels?: boolean; slabLoadPaths?: boolean; forceValues?: boolean }
+export const defaultViewOpts: ViewOpts = { extrude: false, shrink: false, grid: true, stories: true, axes: true, slabs: true, memberLabels: true, slabLoadPaths: true, forceValues: true };
+
+export interface ViewportProps {
+  model: Model;
+  result: LoadResult | null;
+  /** Modal or response-spectrum displacement in model node order. */
+  analysisShape?: Float64Array;
+  /** -1..1 multiplier used to animate a signed mode shape. */
+  animationPhase?: number;
+  units?: UnitSys;
+  reactionView?: ReactionView;
+  lateralCase?: string;
+  displacement?: 'X' | 'Y' | 'Z';
+  resultModel?: Model;
+  slabGrid?: boolean;
+  appliedCase?: string;
+  appliedMode?: 'frame' | 'slab';
+  display: Display;
+  scale?: number;
+  selected?: string[];
+  labelDensity?: LabelDensity;
+  onSelect?: (id: string | null, additive: boolean) => void;
+  /** CAD-style drag selection: left-to-right window, right-to-left crossing. */
+  onBoxSelect?: (ids: string[], additive: boolean) => void;
+  view?: ViewPreset;
+  viewNonce?: number;
+  focusZ?: number | null;
+  onLegend?: (l: Legend | null) => void;
+  hero?: boolean;
+  opts?: ViewOpts;
+  theme?: 'light' | 'dark';
+  ratios?: Map<string, number>;
+  designStatuses?: Map<string, Status>;
+  /** Member display colours (#rrggbb) when no result is shown */
+  colors?: Map<string, string>;
+  /** Pointer mode: pick members, or pick points to draw */
+  mode?: 'select' | 'draw';
+  onPoint?: (p: [number, number, number]) => void;
+  onBeamDrag?: (start: [number, number, number], end: [number, number, number]) => void;
+  /** First point of a member being drawn */
+  drawStart?: [number, number, number] | null;
+  onHover?: (p: [number, number, number] | null) => void;
+  /** Plan window: show only members at this level (beams on it, columns ending on it) */
+  clipZ?: number | null;
+  onActivate?: () => void;
+  /** Cancel the current drawing command (normally right-click). */
+  onCancel?: () => void;
+  /** Joint picking: a click within a few pixels of a node selects the node */
+  selectedNodes?: string[];
+  onSelectNode?: (id: string, additive: boolean) => void;
+}
+
+interface Pal { bg: number; grid1: number; grid2: number; col: [number, number, number]; beam: [number, number, number]; dim: [number, number, number]; node: number; sel: string; pos: string; neg: string; solidCol: number; solidBeam: number; slab: number; edge: number }
+const PAL: Record<'light' | 'dark', Pal> = {
+  light: { bg: 0xfafcff, grid1: 0xc3ceda, grid2: 0xe1e7ee, col: hex('#152c49'), beam: hex('#29486e'), dim: hex('#b9c4d2'), node: 0x1f3350, sel: '#0b5fff', pos: '#e8613c', neg: '#2f7fe0', solidCol: 0x49698e, solidBeam: 0x6484a7, slab: 0xd8e2ee, edge: 0x5b708c },
+  dark: { bg: 0x06080b, grid1: 0x1b2636, grid2: 0x0f1621, col: hex('#a9bcd4'), beam: hex('#5d7798'), dim: hex('#2b3747'), node: 0xc8d6e5, sel: '#38e1ff', pos: '#ff8a4c', neg: '#4cc9ff', solidCol: 0x5d7598, solidBeam: 0x3f5675, slab: 0x22324a, edge: 0x9fb4cc },
+};
+
+function textSprite(text: string, color: string) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.font = '600 40px "Space Grotesk", sans-serif';
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 32, 34);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+  s.scale.set(0.55, 0.55, 1);
+  return s;
+}
+
+const labelStyle: Record<string, { priority: number; offset: number; reference?: boolean; selected?: boolean }> = {
+  memtag: { priority: 100, offset: -18, selected: true },
+  'force-value-tag': { priority: 65, offset: 10 },
+  'joint-reaction-tag': { priority: 65, offset: 12 },
+  'applied-load-tag': { priority: 65, offset: 12 },
+  gridtag: { priority: 52, offset: 0, reference: true },
+  storytag: { priority: 50, offset: 0, reference: true },
+  'plan-slab-tag': { priority: 35, offset: 0 },
+  'member-id-tag': { priority: 30, offset: -10 },
+  'plan-dimension': { priority: 28, offset: 0, reference: true },
+};
+
+class ViewLabel extends THREE.Object3D {
+  size?: { width: number; height: number };
+
+  constructor(readonly element: HTMLDivElement, readonly style: typeof labelStyle[string], readonly boost: number) {
+    super();
+  }
+}
+
+class Ctl {
+  renderer: THREE.WebGLRenderer;
+  labels = document.createElement('div');
+  labelCamera = new THREE.Matrix4();
+  labelProjection = new THREE.Matrix4();
+  labelsDirty = true;
+  labelFontChanged = () => {
+    this.labelsDirty = true;
+    for (const group of [this.stat, this.dyn]) {
+      for (const item of group.children) if (item instanceof ViewLabel) item.size = undefined;
+    }
+  };
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(34, 1, 0.05, 5000);
+  controls: OrbitControls;
+  dyn = new THREE.Group();
+  stat = new THREE.Group();
+  mats: LineMaterial[] = [];
+  gizmo = new THREE.Scene();
+  gizmoCam = new THREE.OrthographicCamera(-1.7, 1.7, 1.7, -1.7, 0.1, 10);
+  center = new THREE.Vector3();
+  size = 10;
+  raf = 0;
+  w = 1; h = 1;
+  props!: ViewportProps;
+  stations = new Map<string, Stations>();
+  stationKey: unknown = null;
+  modelKey: unknown = null;
+  staticSig: unknown[] | null = null;
+  nodesById = new Map<string, Model['nodes'][number]>();
+  lastSig: unknown[] | null = null;
+  down: { x: number; y: number } | null = null;
+  rubberBand = document.createElement('div');
+  selectionBand = document.createElement('div');
+  ro: ResizeObserver;
+  theme: 'light' | 'dark' = 'light';
+  userMoved = false;
+  lastAspect = 0;
+
+  constructor(public host: HTMLDivElement, hero: boolean) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.autoClear = false;
+    host.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.display = 'block';
+    this.labels.className = 'viewport-labels';
+    host.appendChild(this.labels);
+    this.rubberBand.className = 'beam-rubber-band';
+    this.rubberBand.hidden = true;
+    host.appendChild(this.rubberBand);
+    this.selectionBand.className = 'selection-rubber-band';
+    this.selectionBand.hidden = true;
+    host.appendChild(this.selectionBand);
+    document.fonts.addEventListener('loadingdone', this.labelFontChanged);
+    this.camera.up.set(0, 0, 1);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.addEventListener('start', () => { this.userMoved = true; });
+    this.controls.dampingFactor = 0.08;
+    if (hero) {
+      this.controls.autoRotate = true;
+      this.controls.autoRotateSpeed = 0.6;
+      this.controls.enableZoom = false;
+      this.controls.enablePan = false;
+    }
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+    sun.position.set(0.6, -1, 1.4);
+    this.scene.add(sun);
+    this.scene.add(this.stat, this.dyn);
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', this.onDown);
+    el.addEventListener('pointerup', this.onUp);
+    el.addEventListener('pointermove', this.onMove);
+    el.addEventListener('contextmenu', this.onContextMenu);
+    el.addEventListener('pointerleave', () => this.props?.onHover?.(null));
+    el.addEventListener('pointercancel', () => { this.down = null; this.rubberBand.hidden = true; this.selectionBand.hidden = true; });
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop);
+      this.controls.update();
+      this.draw();
+    };
+    loop();
+  }
+
+  buildGizmo() {
+    this.gizmo.clear();
+    const axes: [THREE.Vector3, number, string][] = [
+      [new THREE.Vector3(1, 0, 0), 0xe0435a, 'X'],
+      [new THREE.Vector3(0, 1, 0), 0x12935a, 'Y'],
+      [new THREE.Vector3(0, 0, 1), 0x0b5fff, 'Z'],
+    ];
+    for (const [d, c, t] of axes) {
+      this.gizmo.add(new THREE.ArrowHelper(d, new THREE.Vector3(), 1, c, 0.28, 0.16));
+      const s = textSprite(t, '#' + c.toString(16).padStart(6, '0'));
+      s.position.copy(d.clone().multiplyScalar(1.38));
+      this.gizmo.add(s);
+    }
+    this.gizmoCam.up.set(0, 0, 1);
+  }
+
+  onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    this.down = { x: e.clientX, y: e.clientY };
+    if (this.props?.onBeamDrag || (this.props?.onBoxSelect && this.props.clipZ != null && this.props.mode === 'select')) this.renderer.domElement.setPointerCapture(e.pointerId);
+  };
+
+  onContextMenu = (e: MouseEvent) => {
+    if (!this.props?.onCancel) return;
+    e.preventDefault();
+    this.down = null;
+    this.rubberBand.hidden = true;
+    this.selectionBand.hidden = true;
+    this.props.onHover?.(null);
+    this.props.onCancel();
+  };
+
+  /** In a plan window only the members on that level are drawn and pickable. */
+  visible(m: Model['members'][number]): boolean {
+    const z = this.props?.clipZ;
+    if (z == null) return true;
+    const a = this.nodesById.get(m.i), b = this.nodesById.get(m.j);
+    if (!a || !b) return false;
+    if (m.kind === 'column') return Math.abs(Math.max(a.z, b.z) - z) < 1e-6;
+    return Math.abs(a.z - z) < 1e-6 && Math.abs(b.z - z) < 1e-6;
+  }
+
+  /** Snap point under the pointer: nearest node on screen, else the plane of the shown level snapped to grid lines or 5 cm. */
+  pointAt(clientX: number, clientY: number): [number, number, number] | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const px = clientX - rect.left, py = clientY - rect.top;
+    const m = this.props.model;
+    const v = new THREE.Vector3();
+    let best: [number, number, number] | null = null, bd = 16;
+    const zc = this.props.clipZ;
+    for (const n of m.nodes) {
+      if (zc != null && Math.abs(n.z - zc) > 1e-6) continue;
+      v.set(n.x, n.y, n.z).project(this.camera);
+      if (v.z > 1) continue;
+      const d = Math.hypot((v.x + 1) * 0.5 * rect.width - px, (1 - v.y) * 0.5 * rect.height - py);
+      if (d < bd) { bd = d; best = [n.x, n.y, n.z]; }
+    }
+    if (best) return best;
+    const z = zc ?? this.props.focusZ ?? null;
+    if (z == null) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1), this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), hit)) return null;
+    const snap = (val: number, lines: number[]) => { const g = lines.find((q) => Math.abs(q - val) < 0.25); return g ?? Math.round(val / 0.05) * 0.05; };
+    return [snap(hit.x, (m.meta?.gridX ?? []).map((g) => g.x)), snap(hit.y, (m.meta?.gridY ?? []).map((g) => g.y)), z];
+  }
+
+  onMove = (e: PointerEvent) => {
+    if (this.down && this.props?.onBeamDrag && (e.buttons & 1)) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
+      this.rubberBand.style.left = `${this.down.x - rect.left}px`;
+      this.rubberBand.style.top = `${this.down.y - rect.top}px`;
+      this.rubberBand.style.width = `${Math.hypot(dx, dy)}px`;
+      this.rubberBand.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      this.rubberBand.hidden = Math.hypot(dx, dy) <= 5;
+      return;
+    }
+    if (this.down && this.props?.onBoxSelect && this.props.clipZ != null && this.props.mode === 'select' && (e.buttons & 1)) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const x0 = this.down.x - rect.left, y0 = this.down.y - rect.top;
+      const x1 = e.clientX - rect.left, y1 = e.clientY - rect.top;
+      this.selectionBand.style.left = `${Math.min(x0, x1)}px`;
+      this.selectionBand.style.top = `${Math.min(y0, y1)}px`;
+      this.selectionBand.style.width = `${Math.abs(x1 - x0)}px`;
+      this.selectionBand.style.height = `${Math.abs(y1 - y0)}px`;
+      this.selectionBand.dataset.crossing = x1 < x0 ? 'true' : 'false';
+      this.selectionBand.hidden = Math.hypot(x1 - x0, y1 - y0) <= 5;
+      return;
+    }
+    if (!this.props?.onHover || this.props.hero || e.buttons) return;
+    const now = performance.now();
+    if (now - this.lastHover < 60) return;
+    this.lastHover = now;
+    this.props.onHover(this.pointAt(e.clientX, e.clientY));
+  };
+  lastHover = 0;
+
+  onUp = (e: PointerEvent) => {
+    if (!this.down || e.button !== 0 || this.props.hero) return;
+    const start = this.down;
+    const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+    this.down = null;
+    this.rubberBand.hidden = true;
+    this.selectionBand.hidden = true;
+    if (moved > 5 && this.props.onBeamDrag) {
+      const startPoint = this.pointAt(start.x, start.y), endPoint = this.pointAt(e.clientX, e.clientY);
+      if (startPoint && endPoint) this.props.onBeamDrag(startPoint, endPoint);
+      return;
+    }
+    if (moved > 5 && this.props.onBoxSelect && this.props.clipZ != null && this.props.mode === 'select') {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const x0 = start.x - rect.left, y0 = start.y - rect.top, x1 = e.clientX - rect.left, y1 = e.clientY - rect.top;
+      const nodes = new Map(this.props.model.nodes.map((node) => [node.id, node]));
+      const point = new THREE.Vector3();
+      const project = (node: Model['nodes'][number]) => {
+        point.set(node.x, node.y, node.z).project(this.camera);
+        return { x: (point.x + 1) * 0.5 * rect.width, y: (1 - point.y) * 0.5 * rect.height };
+      };
+      const segments = this.props.model.members.filter((member) => this.visible(member)).map((member) => ({ id: member.id, a: project(nodes.get(member.i)!), b: project(nodes.get(member.j)!) }));
+      const ids = membersInSelectionBox(segments, { left: Math.min(x0, x1), top: Math.min(y0, y1), right: Math.max(x0, x1), bottom: Math.max(y0, y1) }, x1 < x0);
+      this.props.onActivate?.();
+      this.props.onBoxSelect(ids, e.shiftKey || e.ctrlKey || e.metaKey);
+      return;
+    }
+    if (moved > 5) return;
+    this.props.onActivate?.();
+    if (this.props.mode === 'draw') {
+      const p = this.pointAt(e.clientX, e.clientY);
+      if (p) this.props.onPoint?.(p);
+      return;
+    }
+    if (!this.props.onSelect) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const m = this.props.model;
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (this.props.onSelectNode) {
+      const v0 = new THREE.Vector3();
+      let bn: string | null = null, bd = 7;
+      const zc = this.props.clipZ;
+      for (const n of m.nodes) {
+        if (zc != null && Math.abs(n.z - zc) > 1e-6) continue;
+        v0.set(n.x, n.y, n.z).project(this.camera);
+        if (v0.z > 1) continue;
+        const d = Math.hypot((v0.x + 1) * 0.5 * rect.width - px, (1 - v0.y) * 0.5 * rect.height - py);
+        if (d < bd) { bd = d; bn = n.id; }
+      }
+      if (bn) { this.props.onSelectNode(bn, additive); return; }
+    }
+    const nodes = new Map(m.nodes.map((n) => [n.id, n]));
+    const v = new THREE.Vector3();
+    const toScreen = (x: number, y: number, z: number) => {
+      v.set(x, y, z).project(this.camera);
+      return [(v.x + 1) * 0.5 * rect.width, (1 - v.y) * 0.5 * rect.height, v.z] as const;
+    };
+    let best: string | null = null, bestD = 12;
+    for (const mem of m.members) {
+      if (!this.visible(mem)) continue;
+      const [a, b] = memberEnds(nodes.get(mem.i)!, nodes.get(mem.j)!, mem.offset);
+      const [ax, ay, az] = toScreen(a[0], a[1], a[2]);
+      const [bx, by, bz] = toScreen(b[0], b[1], b[2]);
+      if (az > 1 || bz > 1) continue;
+      const dx = bx - ax, dy = by - ay;
+      const l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+      const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+      if (d < bestD) { bestD = d; best = mem.id; }
+    }
+    this.props.onSelect(best, additive);
+  };
+
+  resize() {
+    const r = this.host.getBoundingClientRect();
+    this.w = Math.max(1, r.width);
+    this.h = Math.max(1, r.height);
+    this.renderer.setSize(this.w, this.h, false);
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.labelsDirty = true;
+    this.camera.aspect = this.w / this.h;
+    this.camera.updateProjectionMatrix();
+    for (const m of this.mats) m.resolution.set(this.w, this.h);
+    // re-frame while the user has not moved the camera (the window size settles after layout)
+    if (this.props && !this.userMoved && Math.abs(this.camera.aspect - this.lastAspect) > 0.02) this.setView(this.props.view ?? '3d');
+    this.lastAspect = this.camera.aspect;
+  }
+
+  lines(pos: number[], col: number[], width: number, opacity = 1, dashed = false): LineSegments2 {
+    const g = new LineSegmentsGeometry();
+    g.setPositions(pos);
+    g.setColors(col);
+    const mat = new LineMaterial({ vertexColors: true, linewidth: width, transparent: opacity < 1, opacity, worldUnits: false, dashed, dashSize: 0.35, gapSize: 0.25 });
+    mat.resolution.set(this.w, this.h);
+    this.mats.push(mat);
+    const l = new LineSegments2(g, mat);
+    if (dashed) l.computeLineDistances();
+    return l;
+  }
+
+  clear(group: THREE.Group) {
+    this.labelsDirty = true;
+    group.traverse((o) => {
+      const any = o as THREE.Mesh;
+      any.geometry?.dispose?.();
+      const mat = any.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose?.();
+      if (o instanceof ViewLabel) o.element.remove();
+    });
+    group.clear();
+  }
+
+  setView(v: ViewPreset) {
+    const c = this.center.clone();
+    if (this.props?.clipZ != null) c.z = this.props.clipZ;
+    const p = this.camera.position;
+    const flat = v !== '3d';
+    this.camera.fov = flat ? 5 : 34;
+    this.camera.updateProjectionMatrix();
+    const portrait = this.camera.aspect < 1 ? Math.min(6, 0.95 / this.camera.aspect) : 1;
+    const s = portrait * this.size * (flat ? Math.tan((17 * Math.PI) / 180) / Math.tan((2.5 * Math.PI) / 180) : 1) * (this.props?.hero ? 1 : 1.15);
+    if (v === 'top') p.set(c.x, c.y - s * 0.001, c.z + s * 2.0);
+    else if (v === 'front') p.set(c.x, c.y - s * 2.0, c.z);
+    else if (v === 'side') p.set(c.x + s * 2.0, c.y, c.z);
+    else p.set(c.x + s * 1.3, c.y - s * 1.85, c.z + s * 1.05);
+    this.controls.target.copy(c);
+    this.controls.update();
+  }
+
+  update(props: ViewportProps) {
+    const prev = this.props;
+    this.props = props;
+    if (props.labelDensity !== prev?.labelDensity || props.opts?.axes !== prev?.opts?.axes) this.labelsDirty = true;
+    this.controls.enableRotate = props.clipZ == null;
+    this.controls.mouseButtons.LEFT = props.onBeamDrag ? undefined : THREE.MOUSE.ROTATE;
+    if (!props.onBeamDrag) this.rubberBand.hidden = true;
+    if (!props.onBoxSelect || props.mode !== 'select') this.selectionBand.hidden = true;
+    const theme = props.theme ?? 'light';
+    if (theme !== this.theme || !prev) {
+      this.theme = theme;
+      this.renderer.setClearColor(PAL[theme].bg, 1);
+      this.buildGizmo();
+      this.staticSig = null;
+      this.lastSig = null;
+    }
+    const { model, result } = props;
+    const opts = props.opts ?? defaultViewOpts;
+    if (this.modelKey !== model) {
+      const first = !prev || prev.model.meta?.gridX !== model.meta?.gridX || prev.model.meta?.gridY !== model.meta?.gridY
+        || (!this.userMoved && prev.model.nodes.length !== model.nodes.length && props.clipZ == null);
+      this.modelKey = model;
+      this.nodesById = new Map(model.nodes.map((node) => [node.id, node]));
+      this.computeBounds(model);
+      if (first || props.hero) this.setView(props.view ?? '3d');
+    }
+    const ssig = [model, opts.grid, opts.stories, props.focusZ, theme, props.clipZ];
+    if (!this.staticSig || ssig.some((v, i) => v !== this.staticSig![i])) {
+      this.staticSig = ssig;
+      this.buildStatic(model, opts);
+    }
+    if (prev && props.viewNonce !== prev.viewNonce) { this.userMoved = false; this.setView(props.view ?? '3d'); }
+    else if (prev?.clipZ != null && props.clipZ != null && prev.clipZ !== props.clipZ) {
+      const rise = props.clipZ - this.controls.target.z;
+      this.camera.position.z += rise;
+      this.controls.target.z = props.clipZ;
+      this.controls.update();
+    }
+    if (this.stationKey !== result) {
+      this.stationKey = result;
+      this.stations.clear();
+      if (result) for (const m of model.members) {
+        if (result.end[m.id] && result.local[m.id]) this.stations.set(m.id, memberStations(model, result, m.id, 15, true));
+      }
+    }
+    const sig = [model, result, props.analysisShape, props.animationPhase, props.display, props.scale, (props.selected ?? []).join('|'), props.focusZ, opts.extrude, opts.shrink, opts.slabs, opts.memberLabels, opts.slabLoadPaths, opts.forceValues, props.units, props.reactionView, props.lateralCase, props.displacement, props.resultModel, props.slabGrid, props.appliedCase, props.appliedMode, theme, props.ratios, props.designStatuses, props.colors, props.clipZ, (props.drawStart ?? []).join(','), (props.selectedNodes ?? []).join('|')];
+    if (this.lastSig && sig.every((v, i) => v === this.lastSig![i])) return;
+    this.lastSig = sig;
+    this.buildDynamic(opts);
+  }
+
+  computeBounds(model: Model) {
+    const b = new THREE.Box3();
+    for (const n of model.nodes) b.expandByPoint(new THREE.Vector3(n.x, n.y, n.z));
+    const { gridX = [], gridY = [], stories = [] } = model.meta ?? {};
+    if (gridX.length && gridY.length) {
+      b.expandByPoint(new THREE.Vector3(Math.min(...gridX.map((g) => g.x)), Math.min(...gridY.map((g) => g.y)), stories[0]?.z ?? 0));
+      b.expandByPoint(new THREE.Vector3(Math.max(...gridX.map((g) => g.x)), Math.max(...gridY.map((g) => g.y)), stories.at(-1)?.z ?? 0));
+    }
+    b.getCenter(this.center);
+    const sz = new THREE.Vector3();
+    b.getSize(sz);
+    this.size = Math.max(sz.x, sz.y, sz.z, 1);
+  }
+
+  buildStatic(model: Model, opts: ViewOpts) {
+    this.clear(this.stat);
+    const P = PAL[this.theme];
+    const zs = model.nodes.map((n) => n.z);
+    const zmin = Math.min(model.meta?.stories?.[0]?.z ?? Infinity, ...zs);
+    const grid = new THREE.GridHelper(this.size * 4, 40, P.grid1, P.grid2);
+    grid.rotation.x = Math.PI / 2;
+    grid.position.set(this.center.x, this.center.y, (Number.isFinite(zmin) ? zmin : 0) - 0.002);
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = this.theme === 'light' ? 0.7 : 1;
+    this.stat.add(grid);
+    const nodes = new Map(model.nodes.map((n) => [n.id, n]));
+    // support symbols: fixed = block, pinned = pyramid, roller = pyramid on a ball, other = small ball
+    const u = Math.min(this.size * 0.016, 0.45);
+    const cone = new THREE.ConeGeometry(u, u * 1.75, 4);
+    cone.rotateX(-Math.PI / 2);
+    const box = new THREE.BoxGeometry(u * 1.8, u * 1.8, u * 0.9);
+    const ball = new THREE.SphereGeometry(u * 0.42, 12, 8);
+    const cmat = new THREE.MeshBasicMaterial({ color: this.theme === 'light' ? 0x0b5fff : 0x38e1ff, transparent: true, opacity: 0.6 });
+    for (const s of model.supports) {
+      const n = nodes.get(s.node);
+      if (!n) continue;
+      const [ux, uy, uz, rx, ry, rz] = s.fix;
+      const fixed = ux && uy && uz && rx && ry && rz;
+      const pinned = ux && uy && uz && !rx && !ry;
+      if (fixed) {
+        const mesh = new THREE.Mesh(box, cmat);
+        mesh.position.set(n.x, n.y, n.z - u * 0.45);
+        this.stat.add(mesh);
+      } else if (pinned || (uz && !ux && !uy)) {
+        const mesh = new THREE.Mesh(cone, cmat);
+        mesh.position.set(n.x, n.y, n.z - u * 0.88);
+        this.stat.add(mesh);
+        if (!pinned) {
+          const b = new THREE.Mesh(ball, cmat);
+          b.position.set(n.x, n.y, n.z - u * 2.2);
+          this.stat.add(b);
+        }
+      } else {
+        const b = new THREE.Mesh(ball, cmat);
+        b.position.set(n.x, n.y, n.z - u * 0.5);
+        this.stat.add(b);
+      }
+    }
+    if (this.props?.hero) return;
+    const gx = model.meta?.gridX, gy = model.meta?.gridY;
+    if (opts.grid && gx?.length && gy?.length) {
+      const xs = gx.map((g) => g.x), ys = gy.map((g) => g.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const off = this.size * 0.08;
+      const z = this.props?.clipZ ?? this.props?.focusZ ?? zmin;
+      const pos: number[] = [], col: number[] = [];
+      const c = hex(this.theme === 'light' ? '#7d8da3' : '#4c5d75');
+      for (const g of gx) { pos.push(g.x, y0 - off, z, g.x, y1 + off, z); col.push(...c, ...c); }
+      for (const g of gy) { pos.push(x0 - off, g.y, z, x1 + off, g.y, z); col.push(...c, ...c); }
+      this.stat.add(this.lines(pos, col, 1, 0.8, true));
+      for (const g of gx) { this.stat.add(this.tag(g.label, g.x, y0 - off * 1.35, z)); this.stat.add(this.tag(g.label, g.x, y1 + off * 1.35, z)); }
+      for (const g of gy) { this.stat.add(this.tag(g.label, x0 - off * 1.35, g.y, z)); this.stat.add(this.tag(g.label, x1 + off * 1.35, g.y, z)); }
+      if (this.props.clipZ != null) {
+        const sortedX = [...xs].sort((a, b) => a - b);
+        const sortedY = [...ys].sort((a, b) => a - b);
+        sortedX.slice(1).forEach((x, index) => {
+          const prev = sortedX[index];
+          this.stat.add(this.tag(`${(x - prev).toFixed(2)} m`, (x + prev) / 2, y0 - off * 0.85, z, 'plan-dimension'));
+        });
+        sortedY.slice(1).forEach((y, index) => {
+          const prev = sortedY[index];
+          this.stat.add(this.tag(`${(y - prev).toFixed(2)} m`, x1 + off * 0.85, (y + prev) / 2, z, 'plan-dimension'));
+        });
+      }
+    }
+    const st = model.meta?.stories;
+    if (opts.stories && st && gx?.length && gy?.length && this.props?.clipZ == null) {
+      const xs = gx.map((g) => g.x), ys = gy.map((g) => g.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const off = this.size * 0.04;
+      const pos: number[] = [], col: number[] = [];
+      const c = hex(this.theme === 'light' ? '#9fb0c5' : '#33445c');
+      for (const s of st) {
+        const z = s.z;
+        pos.push(x0 - off, y0 - off, z, x1 + off, y0 - off, z, x1 + off, y0 - off, z, x1 + off, y1 + off, z, x1 + off, y1 + off, z, x0 - off, y1 + off, z, x0 - off, y1 + off, z, x0 - off, y0 - off, z);
+        for (let k = 0; k < 8; k++) col.push(...c);
+        this.stat.add(this.tag(`${s.name}  ${s.z >= 0 ? '+' : ''}${s.z.toFixed(2)}`, x1 + off * 2.2, y0 - off * 2.2, z, 'storytag'));
+      }
+      this.stat.add(this.lines(pos, col, 1, 0.55));
+    }
+  }
+
+  tag(text: string, x: number, y: number, z: number, cls = 'gridtag', boost = 0) {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.textContent = text;
+    el.style.visibility = 'hidden';
+    this.labels.appendChild(el);
+    const o = new ViewLabel(el, labelStyle[cls.split(' ')[0]], boost);
+    o.position.set(x, y, z);
+    return o;
+  }
+
+  drawLabels() {
+    if (!this.labelsDirty && this.labelCamera.equals(this.camera.matrixWorld) && this.labelProjection.equals(this.camera.projectionMatrix)) return;
+    this.labelsDirty = false;
+    this.labelCamera.copy(this.camera.matrixWorld);
+    this.labelProjection.copy(this.camera.projectionMatrix);
+    const density = this.props?.labelDensity ?? 'auto';
+    const space = new LabelSpace(this.w, this.h);
+    if (!this.props?.hero && (this.props?.opts ?? defaultViewOpts).axes) {
+      space.place({ left: 12, top: this.h - 100, width: 88, height: 88 });
+    }
+    const projected = new THREE.Vector3();
+    const candidates = [...this.stat.children, ...this.dyn.children].filter((item): item is ViewLabel => item instanceof ViewLabel);
+    candidates.sort((a, b) => b.style.priority + b.boost - a.style.priority - a.boost);
+
+    // Read label sizes together before moving them. Labels stay measurable while hidden.
+    for (const label of candidates) label.size ??= { width: label.element.offsetWidth, height: label.element.offsetHeight };
+    for (const label of candidates) {
+      const { element, style, boost, size } = label;
+      const selected = style.selected || boost >= 50;
+      let shown = false;
+      if (size && (style.reference || density === 'auto' || (density === 'selection' && selected))) {
+        projected.copy(label.position).project(this.camera);
+        if (projected.z >= -1 && projected.z <= 1) {
+          const left = (projected.x + 1) * this.w / 2 - size.width / 2;
+          const top = (1 - projected.y) * this.h / 2 - size.height / 2;
+          const offsets = selected ? [style.offset, -style.offset] : [style.offset];
+          const offset = offsets.find((dy) => space.place({ left, top: top + dy, ...size }));
+          if (offset !== undefined) {
+            element.style.transform = `translate(${left}px, ${top + offset}px)`;
+            shown = true;
+          }
+        }
+      }
+      element.style.visibility = shown ? 'visible' : 'hidden';
+    }
+  }
+
+  buildDynamic(opts: ViewOpts) {
+    this.clear(this.dyn);
+    this.mats = this.mats.filter((m) => this.stat.children.some((c) => (c as LineSegments2).material === m));
+    const P = PAL[this.theme];
+    const { model, result, display, focusZ } = this.props;
+    const selected = new Set(this.props.selected ?? []);
+    const scale = this.props.scale ?? 1;
+    const nodes = new Map(model.nodes.map((n) => [n.id, n]));
+    const secs = new Map(model.sections.map((s) => [s.id, s]));
+    const shellKey: ShellContour | null = result && ['M11', 'M22', 'Mmax'].includes(display) ? display as ShellContour : null;
+    const key: ForceKey | null = result && ['N', 'V2', 'V3', 'T', 'M2', 'M3'].includes(display) ? display as ForceKey : null;
+    const memberVal = new Map<string, number>();
+    let gmax = 0;
+    let shellMin = Infinity, shellMax = -Infinity;
+    if (shellKey) {
+      for (const value of Object.values(result?.shell ?? {})) { shellMin = Math.min(shellMin, value[shellKey]); shellMax = Math.max(shellMax, value[shellKey]); }
+      if (!Number.isFinite(shellMin)) shellMin = shellMax = 0;
+      this.props.onLegend?.({ min: shellMin, max: shellMax, key: shellKey });
+    } else if (key) {
+      for (const m of model.members) {
+        const st = this.stations.get(m.id);
+        if (!st) continue;
+        const e = memberExtreme(st, key).absMax;
+        memberVal.set(m.id, e);
+        gmax = Math.max(gmax, e);
+      }
+      let mn = Infinity, mx = -Infinity;
+      for (const st of this.stations.values()) for (const v of st[key]) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+      this.props.onLegend?.({ min: mn, max: mx, key });
+    } else if (display === 'stress' && result) {
+      for (const m of model.members) {
+        const st = this.stations.get(m.id);
+        if (!st) continue;
+        const s = memberStress(model, st, m.id) / 1000;
+        memberVal.set(m.id, s);
+        gmax = Math.max(gmax, s);
+      }
+      this.props.onLegend?.({ min: 0, max: gmax, key: 'stress' });
+    } else if (display === 'design') {
+      this.props.onLegend?.({ min: 0, max: 1, key: 'design' });
+    } else this.props.onLegend?.(null);
+
+    const inFocus = (zi: number, zj: number) => focusZ == null || (Math.abs(zi - focusZ) < 1e-6 && Math.abs(zj - focusZ) < 1e-6) || (Math.abs(Math.max(zi, zj) - focusZ) < 1e-6 && Math.abs(zi - zj) > 1e-6);
+    const colorOf = (id: string, kind: string | undefined): [number, number, number] => {
+      if (display === 'deformed' && result) return P.dim;
+      if (display === 'design') {
+        const status = this.props.designStatuses?.get(id);
+        return status === 'ok' ? hex('#13856a') : status === 'warn' ? hex('#bd6b17') : status === 'fail' ? hex('#c73558') : P.dim;
+      }
+      if ((key || display === 'stress') && gmax > 0) return heat((memberVal.get(id) ?? 0) / gmax);
+      const c = this.props.colors?.get(id);
+      if (c) return hex(c);
+      return kind === 'column' ? P.col : P.beam;
+    };
+    const shrink = opts.shrink ? 0.12 : 0;
+
+    if (shellKey && result?.shell && model.shells?.length) {
+      const pos: number[] = [], colors: number[] = [], index: number[] = [];
+      const range = shellMax - shellMin || 1;
+      for (const shell of model.shells) {
+        const value = result.shell[shell.id]?.[shellKey]; if (value == null) continue;
+        const c = heat((value - shellMin) / range), base = pos.length / 3;
+        for (const id of shell.nodes) { const n = nodes.get(id); if (!n) continue; pos.push(n.x, n.y, n.z + 0.006); colors.push(...c); }
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+      if (pos.length) {
+        const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geometry.setIndex(index);
+        this.dyn.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })));
+      }
+      const stripPos: number[] = [], stripColor: number[] = [], c = hex(this.theme === 'light' ? '#172554' : '#ffffff');
+      for (const panel of model.meta?.slabs ?? []) for (const strip of designStrips(panel)) {
+        const z = panel.z + 0.012, cx = (strip.x0 + strip.x1) / 2, cy = (strip.y0 + strip.y1) / 2;
+        if (strip.direction === 'X') stripPos.push(strip.x0, cy, z, strip.x1, cy, z); else stripPos.push(cx, strip.y0, z, cx, strip.y1, z);
+        stripColor.push(...c, ...c);
+      }
+      if (stripPos.length) this.dyn.add(this.lines(stripPos, stripColor, 1.4, 0.8, true));
+    } else if (opts.slabs && model.shells?.some((shell) => shell.kind === 'wall' || shell.kind === 'core' || shell.kind === 'general')) {
+      const pos: number[] = [], index: number[] = [];
+      for (const shell of model.shells) {
+        if (shell.kind === 'slab') continue;
+        const base = pos.length / 3;
+        for (const id of shell.nodes) { const n = nodes.get(id); if (n) pos.push(n.x, n.y, n.z); }
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+      const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setIndex(index); geometry.computeVertexNormals();
+      this.dyn.add(new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: P.solidCol, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false })));
+    }
+
+    if (opts.extrude) {
+      const tmpM = new THREE.Matrix4();
+      for (const m of model.members) {
+        if (!this.visible(m)) continue;
+        const [pa, pb] = memberEnds(nodes.get(m.i)!, nodes.get(m.j)!, m.offset);
+        const a = { x: pa[0], y: pa[1], z: pa[2] }, b = { x: pb[0], y: pb[1], z: pb[2] };
+        const st = this.stations.get(m.id);
+        const sec = secs.get(m.section)!;
+        const bw = sec.shape?.b ?? Math.sqrt(sec.A), hd = sec.shape?.h ?? Math.sqrt(sec.A);
+        const d = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z);
+        const L = d.length();
+        const e1 = d.clone().normalize();
+        const vertical = Math.abs(e1.z) > 0.999;
+        const ref = vertical ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+        const e2 = ref.clone().sub(e1.clone().multiplyScalar(ref.dot(e1))).normalize();
+        const e3 = e1.clone().cross(e2);
+        const len = L * (1 - shrink) - (m.kind === 'column' ? 0 : 0);
+        const geo = new THREE.BoxGeometry(len, hd, bw);
+        let c = colorOf(m.id, m.kind);
+        if (!key && display !== 'stress' && display !== 'design' && !(display === 'deformed' && result)) c = this.props.colors?.get(m.id) ? hex(this.props.colors.get(m.id)!) : hex(m.kind === 'column' ? '#' + P.solidCol.toString(16) : '#' + P.solidBeam.toString(16));
+        if (!inFocus(a.z, b.z)) c = c.map((v) => v * 0.35 + 0.6 * (this.theme === 'light' ? 1 : 0)) as [number, number, number];
+        const ghost = display === 'deformed' && !!result;
+        const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(...c), transparent: ghost || !inFocus(a.z, b.z), opacity: ghost ? 0.14 : inFocus(a.z, b.z) ? 1 : 0.35, depthWrite: !ghost });
+        const mesh = new THREE.Mesh(geo, mat);
+        const mid = new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+        if (m.kind !== 'column' && !vertical) mid.add(e2.clone().multiplyScalar(m.upturn ? hd / 2 - 0.12 : -hd / 2));
+        tmpM.makeBasis(e1, e2, e3).setPosition(mid);
+        mesh.applyMatrix4(tmpM);
+        this.dyn.add(mesh);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: selected.has(m.id) ? new THREE.Color(P.sel) : P.edge, transparent: true, opacity: selected.has(m.id) ? 1 : ghost ? 0.15 : 0.45 }));
+        edges.applyMatrix4(tmpM);
+        this.dyn.add(edges);
+        void st;
+      }
+      if (opts.slabs && this.props.clipZ == null) {
+        const smat = new THREE.MeshLambertMaterial({ color: P.slab, transparent: true, opacity: 0.55, depthWrite: false });
+        for (const p of model.meta?.slabs ?? []) {
+          if (focusZ != null && Math.abs(p.z - focusZ) > 1e-6) continue;
+          if (this.props.clipZ != null && Math.abs(p.z - this.props.clipZ) > 1e-6) continue;
+          const g = new THREE.BoxGeometry(p.x1 - p.x0, p.y1 - p.y0, p.thickness);
+          const mesh = new THREE.Mesh(g, smat);
+          mesh.position.set((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, p.z - p.thickness / 2);
+          this.dyn.add(mesh);
+        }
+      }
+    } else {
+      const pos: number[] = [], col: number[] = [];
+      const links: number[] = [], lcol: number[] = [];
+      for (const m of model.members) {
+        if (!this.visible(m)) continue;
+        const na = nodes.get(m.i)!, nb = nodes.get(m.j)!;
+        const [pa, pb] = memberEnds(na, nb, m.offset);
+        const a = { x: pa[0], y: pa[1], z: pa[2] }, b = { x: pb[0], y: pb[1], z: pb[2] };
+        if (m.offset) {
+          const lc = hex(this.theme === 'light' ? '#d9822b' : '#ffb547');
+          links.push(na.x, na.y, na.z, a.x, a.y, a.z, nb.x, nb.y, nb.z, b.x, b.y, b.z);
+          for (let q = 0; q < 4; q++) lcol.push(...lc);
+        }
+        const s0 = shrink / 2, s1 = 1 - shrink / 2;
+        pos.push(a.x + (b.x - a.x) * s0, a.y + (b.y - a.y) * s0, a.z + (b.z - a.z) * s0, a.x + (b.x - a.x) * s1, a.y + (b.y - a.y) * s1, a.z + (b.z - a.z) * s1);
+        let c = colorOf(m.id, m.kind);
+        if (!inFocus(a.z, b.z)) c = this.theme === 'light' ? (c.map((v) => v * 0.25 + 0.72) as [number, number, number]) : (c.map((v) => v * 0.22) as [number, number, number]);
+        col.push(...c, ...c);
+      }
+      this.dyn.add(this.lines(pos, col, this.props.hero ? 2.2 : this.props.clipZ != null ? 3.8 : 2.8));
+      if (links.length) this.dyn.add(this.lines(links, lcol, 1.6, 0.9, true));
+      const shown = this.props.clipZ == null ? model.nodes : model.nodes.filter((n) => Math.abs(n.z - this.props.clipZ!) < 1e-6);
+      const npos = new Float32Array(shown.length * 3);
+      shown.forEach((n, i) => npos.set([n.x, n.y, n.z], i * 3));
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(npos, 3));
+      this.dyn.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: P.node, size: this.props.hero ? 2.5 : 3.5, sizeAttenuation: false, transparent: true, opacity: 0.7 })));
+      // release markers: small circles near released ends
+      if (!this.props.hero) {
+        const rp: number[] = [], rc: number[] = [];
+        const c = hex(this.theme === 'light' ? '#d9822b' : '#ffb547');
+        for (const m of model.members) {
+          const r = m.releases;
+          if (!r || !this.visible(m)) continue;
+          const [pa, pb] = memberEnds(nodes.get(m.i)!, nodes.get(m.j)!, m.offset);
+          const a = { x: pa[0], y: pa[1], z: pa[2] }, b = { x: pb[0], y: pb[1], z: pb[2] };
+          for (const [end, f] of [['i', 0.08], ['j', 0.92]] as const) {
+            const rel = r[end];
+            if (!rel || !(rel.M2 || rel.M3 || rel.T)) continue;
+            rp.push(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+            rc.push(...c);
+          }
+        }
+        if (rp.length) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+          g.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3));
+          this.dyn.add(new THREE.Points(g, new THREE.PointsMaterial({ vertexColors: true, size: 9, sizeAttenuation: false })));
+        }
+      }
+    }
+
+    if ((!opts.extrude || this.props.clipZ != null) && opts.slabs && !this.props.hero && !shellKey) {
+      const fillMat = new THREE.MeshBasicMaterial({ color: P.slab, transparent: true, opacity: this.theme === 'light' ? 0.45 : 0.35, side: THREE.DoubleSide, depthWrite: false });
+      const oneWayMat = fillMat.clone();
+      oneWayMat.color.set(this.theme === 'light' ? '#c2e7dc' : '#276157');
+      const twoWayMat = fillMat.clone();
+      twoWayMat.color.set(this.theme === 'light' ? '#edddba' : '#70582c');
+      const plan = this.props.clipZ != null;
+      const op: number[] = [], oc: number[] = [];
+      const pathPos: number[] = [], pathColors: number[] = [];
+      const ec = hex(this.theme === 'light' ? '#9db1c9' : '#3c5270');
+      for (const p of model.meta?.slabs ?? []) {
+        if (focusZ != null && Math.abs(p.z - focusZ) > 1e-6) continue;
+        if (this.props.clipZ != null && Math.abs(p.z - this.props.clipZ) > 1e-6) continue;
+        const lx = p.x1 - p.x0, ly = p.y1 - p.y0;
+        const cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
+        const twoWay = p.type === 'two-way' || p.type === 'post-tensioned';
+        const cantilever = p.type === 'cantilever';
+        const alongX = p.type === 'one-way-x' || (p.type === 'plank' && lx <= ly);
+        const g = new THREE.PlaneGeometry(lx, ly);
+        const mesh = new THREE.Mesh(g, !plan || cantilever ? fillMat : twoWay ? twoWayMat : oneWayMat);
+        mesh.position.set((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, p.z - 0.01);
+        this.dyn.add(mesh);
+        const ins = Math.min(p.x1 - p.x0, p.y1 - p.y0) * 0.06;
+        const x0 = p.x0 + ins, x1 = p.x1 - ins, y0 = p.y0 + ins, y1 = p.y1 - ins, z = p.z - 0.01;
+        op.push(x0, y0, z, x1, y0, z, x1, y0, z, x1, y1, z, x1, y1, z, x0, y1, z, x0, y1, z, x0, y0, z);
+        for (let q = 0; q < 8; q++) oc.push(...ec);
+        if (!plan) continue;
+        const label = this.tag(p.type === 'post-tensioned' || p.postTensioned ? `PT · ${p.id}` : p.id, cx, cy, p.z, `plan-slab-tag ${twoWay ? 'two-way' : cantilever ? 'cantilever' : 'one-way'}`);
+        const detail = document.createElement('small');
+        detail.textContent = p.type === 'plank' && p.topping != null
+          ? `Topping ${+(p.topping * 100).toFixed(1)} ซม.`
+          : `หนา ${+(p.thickness * 100).toFixed(1)} ซม.`;
+        label.element.append(detail);
+        if (p.pt) {
+          detail.textContent += ` · X ${p.pt.x.layout === 'banded' ? 'B' : 'U'} ${p.pt.x.tendons} / Y ${p.pt.y.layout === 'banded' ? 'B' : 'U'} ${p.pt.y.tendons}`;
+          const tendonPos: number[] = [], tendonColors: number[] = [];
+          for (const [axis, tendon] of [['x', p.pt.x], ['y', p.pt.y]] as const) {
+            const strokes = Math.min(7, tendon.tendons);
+            const color = hex(axis === 'x' ? '#9b376e' : '#226697');
+            for (let j = 0; j < strokes; j++) {
+              const f = tendon.layout === 'banded' ? 0.38 + 0.24 * (j + 1) / (strokes + 1) : (j + 1) / (strokes + 1);
+              const zz = p.z + 0.004;
+              if (axis === 'x') {
+                const yy = p.y0 + ly * f;
+                tendonPos.push(x0, yy, zz, x1, yy, zz);
+              } else {
+                const xx = p.x0 + lx * f;
+                tendonPos.push(xx, y0, zz, xx, y1, zz);
+              }
+              tendonColors.push(...color, ...color);
+            }
+          }
+          if (tendonPos.length) this.dyn.add(this.lines(tendonPos, tendonColors, 1, 0.75));
+        }
+        this.dyn.add(label);
+        if (!opts.slabLoadPaths || cantilever) continue;
+        const pathColor = hex(twoWay
+          ? this.theme === 'light' ? '#886014' : '#e8bd65'
+          : this.theme === 'light' ? '#126957' : '#78d9c0');
+        const segment = (ax: number, ay: number, bx: number, by: number) => {
+          pathPos.push(ax, ay, p.z + 0.002, bx, by, p.z + 0.002);
+          pathColors.push(...pathColor, ...pathColor);
+        };
+        if (twoWay) {
+          const r = Math.min(lx, ly) / 2;
+          const ax = lx >= ly ? p.x0 + r : cx;
+          const ay = lx >= ly ? cy : p.y0 + r;
+          const bx = lx >= ly ? p.x1 - r : cx;
+          const by = lx >= ly ? cy : p.y1 - r;
+          segment(p.x0, p.y0, ax, ay);
+          segment(p.x1, p.y1, bx, by);
+          segment(p.x1, p.y0, lx >= ly ? bx : ax, lx >= ly ? by : ay);
+          segment(p.x0, p.y1, lx >= ly ? ax : bx, lx >= ly ? ay : by);
+          if (ax !== bx || ay !== by) segment(ax, ay, bx, by);
+        } else {
+          const halfSpan = (alongX ? lx : ly) / 2;
+          const head = Math.min(lx, ly) * 0.055;
+          for (const sign of [-1, 1]) {
+            const dx = alongX ? sign : 0, dy = alongX ? 0 : sign;
+            const tx = cx + dx * halfSpan * 0.88, ty = cy + dy * halfSpan * 0.88;
+            segment(cx, cy, tx, ty);
+            segment(tx, ty, tx - dx * head - dy * head * 0.6, ty - dy * head + dx * head * 0.6);
+            segment(tx, ty, tx - dx * head + dy * head * 0.6, ty - dy * head - dx * head * 0.6);
+          }
+        }
+      }
+      if (op.length) this.dyn.add(this.lines(op, oc, 1, 0.8));
+      if (pathPos.length) this.dyn.add(this.lines(pathPos, pathColors, 1.8, 0.95));
+    }
+
+    if (this.props.analysisShape && display === 'deformed') {
+      const shape = this.props.analysisShape;
+      const phase = this.props.animationPhase ?? 1;
+      const nodeIndex = new Map(model.nodes.map((node, index) => [node.id, index]));
+      let dmax = 0;
+      for (let i = 0; i < model.nodes.length; i++) dmax = Math.max(dmax, Math.hypot(shape[i * 6] ?? 0, shape[i * 6 + 1] ?? 0, shape[i * 6 + 2] ?? 0));
+      const k = dmax > 0 ? (this.size * 0.08 * scale) / dmax : 0;
+      const dp: number[] = [], dc: number[] = [];
+      for (const member of model.members) {
+        if (!this.visible(member)) continue;
+        const ia = nodeIndex.get(member.i), ib = nodeIndex.get(member.j);
+        const a = nodes.get(member.i), b = nodes.get(member.j);
+        if (ia === undefined || ib === undefined || !a || !b) continue;
+        const da = [shape[ia * 6] ?? 0, shape[ia * 6 + 1] ?? 0, shape[ia * 6 + 2] ?? 0];
+        const db = [shape[ib * 6] ?? 0, shape[ib * 6 + 1] ?? 0, shape[ib * 6 + 2] ?? 0];
+        dp.push(a.x + da[0] * k * phase, a.y + da[1] * k * phase, a.z + da[2] * k * phase,
+          b.x + db[0] * k * phase, b.y + db[1] * k * phase, b.z + db[2] * k * phase);
+        const ca = heat(Math.hypot(...da) / (dmax || 1)), cb = heat(Math.hypot(...db) / (dmax || 1));
+        dc.push(...ca, ...cb);
+      }
+      if (dp.length) this.dyn.add(this.lines(dp, dc, 4, 1));
+      this.props.onLegend?.({ min: 0, max: dmax, key: 'defl' });
+    } else if (result && display === 'deformed' && opts.extrude) {
+      // extruded deflected shape: each member swept as a box section along its elastic curve
+      let dmax = 0;
+      for (const st of this.stations.values()) for (const d of st.defl) dmax = Math.max(dmax, Math.hypot(d[0], d[1], d[2]));
+      const k = dmax > 0 ? (this.size * 0.06 * scale) / dmax : 0;
+      const pos: number[] = [], col: number[] = [], idx: number[] = [];
+      for (const m of model.members) {
+        const st = this.stations.get(m.id);
+        if (!st || !this.visible(m)) continue;
+        const sec = secs.get(m.section)!;
+        const bw = sec.shape?.b ?? Math.sqrt(sec.A), hd = sec.shape?.h ?? Math.sqrt(sec.A);
+        const R = st.R;
+        const e2 = [R[3], R[4], R[5]], e3 = [R[6], R[7], R[8]];
+        const beam = m.kind !== 'column' && Math.abs(R[2]) < 0.999;
+        const c2 = beam ? (m.upturn ? hd / 2 - 0.12 : -hd / 2) : 0;
+        const corners = [[-hd / 2, -bw / 2], [hd / 2, -bw / 2], [hd / 2, bw / 2], [-hd / 2, bw / 2]];
+        const base = pos.length / 3;
+        for (let q = 0; q < st.s.length; q++) {
+          const t = st.s[q], d = st.defl[q];
+          const cx = st.origin[0] + R[0] * t + d[0] * k, cy = st.origin[1] + R[1] * t + d[1] * k, cz = st.origin[2] + R[2] * t + d[2] * k;
+          const hc = heat(Math.hypot(d[0], d[1], d[2]) / (dmax || 1));
+          for (const [a2, a3] of corners) {
+            const o2 = a2 + c2;
+            pos.push(cx + e2[0] * o2 + e3[0] * a3, cy + e2[1] * o2 + e3[1] * a3, cz + e2[2] * o2 + e3[2] * a3);
+            col.push(...hc);
+          }
+        }
+        for (let q = 0; q < st.s.length - 1; q++) {
+          for (let f = 0; f < 4; f++) {
+            const a0 = base + q * 4 + f, a1 = base + q * 4 + ((f + 1) % 4), b0 = a0 + 4, b1 = a1 + 4;
+            idx.push(a0, b0, a1, a1, b0, b1);
+          }
+        }
+        const last = base + (st.s.length - 1) * 4;
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3, last, last + 2, last + 1, last, last + 3, last + 2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      this.dyn.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+      this.props.onLegend?.({ min: 0, max: dmax * 1000, key: 'defl' });
+    } else if (result && display === 'deformed') {
+      let dmax = 0;
+      for (const st of this.stations.values()) for (const d of st.defl) dmax = Math.max(dmax, Math.hypot(d[0], d[1], d[2]));
+      const k = dmax > 0 ? (this.size * 0.06 * scale) / dmax : 0;
+      const dp: number[] = [], dc: number[] = [];
+      for (const m of model.members) {
+        const st = this.stations.get(m.id);
+        if (!st || !this.visible(m)) continue;
+        const a = { x: st.origin[0], y: st.origin[1], z: st.origin[2] };
+        const R = st.R;
+        for (let s = 0; s < st.s.length - 1; s++) {
+          for (const q of [s, s + 1]) {
+            const t = st.s[q], d = st.defl[q];
+            dp.push(a.x + R[0] * t + d[0] * k, a.y + R[1] * t + d[1] * k, a.z + R[2] * t + d[2] * k);
+            dc.push(...heat(Math.hypot(d[0], d[1], d[2]) / (dmax || 1)));
+          }
+        }
+      }
+      this.dyn.add(this.lines(dp, dc, 3));
+      this.props.onLegend?.({ min: 0, max: dmax * 1000, key: 'defl' });
+    }
+
+    if (key) {
+      const planZ = this.props.clipZ;
+      const units = this.props.units ?? 'kN';
+      const showValues = opts.forceValues && !this.props.hero;
+      const visibleMembers = model.members.filter((m) => this.visible(m));
+      const showAllValues = planZ != null || visibleMembers.length <= 60;
+
+      const k = (this.size * 0.12 * scale) / (gmax || 1);
+      const tri: number[] = [], tcol: number[] = [], edge: number[] = [], ecol: number[] = [];
+      const pos3 = hex(P.pos), neg3 = hex(P.neg);
+      const axis = key === 'M3' || key === 'V2' || key === 'N' ? 1 : 2;
+      const sign = key === 'M3' ? -1 : 1;
+      for (const m of visibleMembers) {
+        const st = this.stations.get(m.id);
+        if (!st) continue;
+        const nb = nodes.get(m.j)!;
+        const a = { x: st.origin[0], y: st.origin[1], z: st.origin[2] };
+        if (!inFocus(nodes.get(m.i)!.z, nb.z)) continue;
+        const R = st.R;
+        const spanXY = Math.hypot(R[0], R[1]);
+        const dir = planZ != null && spanXY > 1e-9
+          ? [-R[1] / spanXY, R[0] / spanXY, 0]
+          : [R[axis * 3], R[axis * 3 + 1], R[axis * 3 + 2]];
+        const vals = st[key];
+        const Pp = (q: number) => [a.x + R[0] * st.s[q], a.y + R[1] * st.s[q], planZ ?? a.z + R[2] * st.s[q]];
+        const Q = (q: number) => { const p = Pp(q); const o = sign * vals[q] * k; return [p[0] + dir[0] * o, p[1] + dir[1] * o, p[2] + dir[2] * o]; };
+        const pointOnly = planZ != null && spanXY <= 1e-9;
+        if (showValues && vals.length && (showAllValues || selected.has(m.id))) {
+          const peak = vals.reduce((best, value, i) => Math.abs(value) > Math.abs(vals[best]) ? i : best, 0);
+          const [x, y, z] = pointOnly ? [nb.x, nb.y, planZ] : Q(peak);
+          const magnitude = gmax ? 14 * Math.abs(vals[peak]) / gmax : 0;
+          const label = this.tag(`${key} ${fmt(vals[peak] * UNIT_SYS[units].f, UNIT_SYS[units].d)} ${unitOf(units, key)}`, x, y, z!, 'force-value-tag', selected.has(m.id) ? 50 : magnitude);
+          label.element.title = `${m.id} · x = ${fmt(st.s[peak], 2)} m`;
+          this.dyn.add(label);
+        }
+        if (pointOnly || gmax === 0) continue;
+        for (let q = 0; q < vals.length - 1; q++) {
+          const p0 = Pp(q), p1 = Pp(q + 1), q0 = Q(q), q1 = Q(q + 1);
+          const c0 = vals[q] >= 0 ? pos3 : neg3, c1 = vals[q + 1] >= 0 ? pos3 : neg3;
+          tri.push(...p0, ...q0, ...p1, ...p1, ...q0, ...q1);
+          tcol.push(...c0, ...c0, ...c1, ...c1, ...c0, ...c1);
+          edge.push(...q0, ...q1);
+          ecol.push(...c0, ...c1);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(tcol, 3));
+      this.dyn.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: this.theme === 'light' ? 0.28 : 0.32, side: THREE.DoubleSide, depthWrite: false })));
+      if (edge.length) this.dyn.add(this.lines(edge, ecol, 1.4, 0.9));
+    }
+
+    if (result && display === 'beam-deflection') {
+      const beams = model.members.flatMap((member) => {
+        const st = this.stations.get(member.id);
+        if (!st || member.kind === 'column' || !this.visible(member)) return [];
+        const z0 = st.defl[0]?.[2] ?? 0, z1 = st.defl.at(-1)?.[2] ?? 0;
+        const values = st.defl.map((deflection, index) => deflection[2] - (z0 + (z1 - z0) * st.s[index] / st.L));
+        return [{ member, st, values }];
+      });
+      const max = beams.reduce((abs, item) => Math.max(abs, ...item.values.map(Math.abs)), 0);
+      const viewScale = max > 1e-12 ? this.size * 0.08 * scale / max : 0;
+      const pos: number[] = [], col: number[] = [];
+      const color = hex(this.theme === 'light' ? '#13818b' : '#5be2da');
+      const planZ = this.props.clipZ;
+      for (const { member, st, values } of beams) {
+        const xy = Math.hypot(st.R[0], st.R[1]);
+        const coord = (index: number) => {
+          const t = st.s[index], offset = viewScale * values[index];
+          const x = st.origin[0] + st.R[0] * t, y = st.origin[1] + st.R[1] * t, z = st.origin[2] + st.R[2] * t;
+          return planZ != null && xy > 1e-9
+            ? [x - st.R[1] / xy * offset, y + st.R[0] / xy * offset, planZ + 0.008]
+            : [x, y, z + offset];
+        };
+        for (let i = 1; i < values.length; i++) { pos.push(...coord(i - 1), ...coord(i)); col.push(...color, ...color); }
+        if (!values.length || (planZ == null && beams.length > 85 && !selected.has(member.id))) continue;
+        const index = values.reduce((best, value, i) => Math.abs(value) > Math.abs(values[best]) ? i : best, 0);
+        const [x, y, z] = coord(index);
+        const magnitude = max ? 14 * Math.abs(values[index]) / max : 0;
+        this.dyn.add(this.tag(`Δz ${fmt(values[index] * 1000)} mm`, x, y, z, 'force-value-tag beam-deflection-tag', selected.has(member.id) ? 50 : magnitude));
+      }
+      if (pos.length) this.dyn.add(this.lines(pos, col, 2.8));
+      this.props.onLegend?.({ min: 0, max: max * 1000, key: 'defl' });
+    }
+
+    const { lateralCase, displacement, resultModel, slabGrid, clipZ } = this.props;
+    const visibleLevel = (z: number) => clipZ == null || Math.abs(z - clipZ) < 1e-6;
+    if (lateralCase) {
+      const forces = new Map<string, THREE.Vector3>();
+      for (const load of model.nodalLoads) {
+        if (load.case !== lateralCase) continue;
+        const vector = forces.get(load.node) ?? new THREE.Vector3();
+        forces.set(load.node, vector.add(new THREE.Vector3(load.F[0], load.F[1], model.meta?.cfdWind?.[lateralCase] ? load.F[2] : 0)));
+      }
+      const max = [...forces.values()].reduce((v, force) => Math.max(v, force.length()), 0);
+      const units = UNIT_SYS[this.props.units ?? 'kN'];
+      const positions: number[] = [], colors: number[] = [];
+      const arrowColor = hex(this.theme === 'light' ? '#b45309' : '#ffc075');
+      for (const [id, force] of forces) {
+        const node = nodes.get(id);
+        if (!node || !visibleLevel(node.z) || !force.lengthSq()) continue;
+        const length = force.length() / max * this.size * 0.13;
+        const direction = force.clone().normalize();
+        const anchor = new THREE.Vector3(node.x, node.y, node.z + 0.006);
+        const start = anchor.clone().addScaledVector(direction, -length);
+        const neck = anchor.clone().addScaledVector(direction, -length * 0.23);
+        const normal = Math.abs(direction.z) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-direction.y, direction.x, 0).normalize();
+        const left = neck.clone().addScaledVector(normal, length * 0.10);
+        const right = neck.clone().addScaledVector(normal, -length * 0.10);
+        positions.push(...start.toArray(), ...anchor.toArray(), ...left.toArray(), ...anchor.toArray(), ...right.toArray(), ...anchor.toArray());
+        for (let i = 0; i < 6; i++) colors.push(...arrowColor);
+        if (forces.size <= 100 || this.props.selectedNodes?.includes(id))
+          this.dyn.add(this.tag(`${lateralCase} ${fmt(force.length() * units.f, units.d)} ${units.F}`, start.x, start.y, start.z, 'force-value-tag lateral-load-tag'));
+      }
+      if (positions.length) this.dyn.add(this.lines(positions, colors, 2));
+    }
+    if (result && displacement && resultModel) {
+      const dof = { X: 0, Y: 1, Z: 2 }[displacement];
+      const values = resultModel.nodes.flatMap((node, i) => visibleLevel(node.z) ? [{ node, value: result.disp[i * 6 + dof] }] : []);
+      const max = values.reduce((v, row) => Math.max(v, Math.abs(row.value)), 0);
+      const pos: number[] = [], col: number[] = [];
+      for (const { node, value } of values) {
+        const delta = max ? value / max * this.size * 0.08 * scale : 0;
+        const x = node.x + (dof === 0 ? delta : 0), y = node.y + (dof === 1 ? delta : 0), z = node.z + (dof === 2 ? delta : 0);
+        pos.push(node.x, node.y, node.z, x, y, z);
+        const color = hex(value < 0 ? P.neg : P.pos);
+        col.push(...color, ...color);
+        const picked = this.props.selectedNodes?.includes(node.id);
+        if (values.length <= 60 || picked)
+          this.dyn.add(this.tag(`U${displacement} ${fmt(value * 1000)} mm`, x, y, clipZ ?? z, 'force-value-tag displacement-tag', picked ? 50 : max ? 14 * Math.abs(value) / max : 0));
+      }
+      if (max) this.dyn.add(this.lines(pos, col, 2));
+    }
+    if (slabGrid && clipZ != null) {
+      const pos: number[] = [], col: number[] = [];
+      const color = hex(this.theme === 'light' ? '#6154b4' : '#b7aaff');
+      for (const slab of model.meta?.slabs ?? []) {
+        if (!visibleLevel(slab.z)) continue;
+        const nx = Math.min(100, Math.ceil(slab.x1 - slab.x0)), ny = Math.min(100, Math.ceil(slab.y1 - slab.y0));
+        const z = slab.z + 0.004;
+        for (let i = 1; i < nx; i++) {
+          const x = slab.x0 + (slab.x1 - slab.x0) * i / nx;
+          pos.push(x, slab.y0, z, x, slab.y1, z); col.push(...color, ...color);
+        }
+        for (let i = 1; i < ny; i++) {
+          const y = slab.y0 + (slab.y1 - slab.y0) * i / ny;
+          pos.push(slab.x0, y, z, slab.x1, y, z); col.push(...color, ...color);
+        }
+      }
+      if (pos.length) this.dyn.add(this.lines(pos, col, 1, 0.72));
+    }
+
+    const { appliedCase, appliedMode } = this.props;
+    if (appliedCase && appliedMode === 'slab') {
+      for (const panel of model.meta?.slabs ?? []) {
+        if (!visibleLevel(panel.z)) continue;
+        const q = slabLoadForCase(panel, appliedCase);
+        if (!q) continue;
+        this.dyn.add(this.tag(`${appliedCase} ${fmt(q)} kN/m² ↓`, (panel.x0 + panel.x1) / 2, (panel.y0 + panel.y1) / 2, panel.z, 'applied-load-tag'));
+      }
+    }
+    if (appliedCase && appliedMode === 'frame') {
+      const loadsByMember = new Map<string, number[]>();
+      for (let i = 0; i < model.memberLoads.length; i++) {
+        const load = model.memberLoads[i];
+        if (load.case !== appliedCase) continue;
+        const list = loadsByMember.get(load.member) ?? [];
+        list.push(i);
+        loadsByMember.set(load.member, list);
+      }
+      const positions: number[] = [], colors: number[] = [];
+      const color = hex(this.theme === 'light' ? '#922b70' : '#ff9fe2');
+      for (const member of model.members) {
+        const indexes = loadsByMember.get(member.id);
+        if (!indexes || member.kind === 'column' || !this.visible(member)) continue;
+        const a = nodes.get(member.i), b = nodes.get(member.j);
+        if (!a || !b) continue;
+        const [start, end] = memberEnds(a, b, member.offset);
+        const at = (t: number) => start.map((v, i) => v + (end[i] - v) * t);
+        for (const index of indexes) {
+          const load = model.memberLoads[index];
+          positions.push(...at(load.a ?? 0), ...at(load.b ?? 1));
+          colors.push(...color, ...color);
+        }
+        const [x, y, z] = at(0.5);
+        const load = model.memberLoads[indexes[0]];
+        const unit = load.dir === 'T' ? 'kN·m/m' : 'kN/m';
+        const description = indexes.length > 1 ? `${indexes.length} รายการ`
+          : `${load.dir} ${fmt(load.w)}${load.w2 != null && load.w2 !== load.w ? `→${fmt(load.w2)}` : ''} ${unit}`;
+        this.dyn.add(this.tag(`${appliedCase} · ${description}`, x, y, clipZ ?? z, 'applied-load-tag', selected.has(member.id) ? 50 : 0));
+      }
+      if (positions.length) this.dyn.add(this.lines(positions, colors, 4));
+    }
+
+    if (model.meta?.foundations?.length) {
+      const pos: number[] = [], colors: number[] = [];
+      const color = hex(this.theme === 'light' ? '#276455' : '#76dfbc');
+      const segment = (a: number[], b: number[]) => { pos.push(...a, ...b); colors.push(...color, ...color); };
+      for (const cap of model.meta.foundations) {
+        const node = nodes.get(cap.node);
+        if (!node || !visibleLevel(node.z)) continue;
+        const layout = foundationLoads(cap, [0, 0, 0, 0, 0, 0]);
+        const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (let i = 0; i < 4; i++) {
+          const at = (index: number, z: number) => [node.x + corners[index][0] * layout.width / 2, node.y + corners[index][1] * layout.depth / 2, z];
+          const z2 = node.z - cap.thickness;
+          const next = (i + 1) % 4;
+          segment(at(i, node.z), at(next, node.z));
+          if (clipZ == null) { segment(at(i, z2), at(next, z2)); segment(at(i, node.z), at(i, z2)); }
+        }
+        const pileLoads = resultModel?.analysis?.dim !== 'XY' && result?.reactions[node.id] ? foundationLoads(cap, result.reactions[node.id]) : null;
+        layout.piles.forEach((pile, i) => {
+          const x = node.x + pile.x, y = node.y + pile.y;
+          const z = clipZ ?? node.z - cap.thickness;
+          const d = cap.diameter / 2;
+          segment([x - d, y, z], [x + d, y, z]);
+          segment([x, y - d, z], [x, y + d, z]);
+          if (clipZ == null) segment([x, y, z], [x, y, z - cap.pileLength]);
+          if (pileLoads && this.props.view === 'top') this.dyn.add(this.tag(
+            `P${i + 1} ${fmt(pileLoads.piles[i].force / 9.80665)} tf`, x, y, z, 'force-value-tag'));
+        });
+      }
+      if (pos.length) this.dyn.add(this.lines(pos, colors, 2));
+    }
+
+    const reactionView = this.props.reactionView;
+    if (result && reactionView) {
+      const units = UNIT_SYS[this.props.units ?? 'kN'];
+      const level = this.props.clipZ;
+      const entries = model.nodes.flatMap((node) => {
+        if (level != null && Math.abs(node.z - level) > 1e-6) return [];
+        const value = result.reactions[node.id]?.[reactionView.component];
+        return value == null ? [] : [{ node, value }];
+      });
+      const maximum = entries.reduce((max, entry) => Math.max(max, Math.abs(entry.value)), 0);
+      for (const { node, value } of entries) {
+        const ratio = maximum ? Math.abs(value) / maximum : 0;
+        const unit = reactionView.component < 3 ? units.F : units.M;
+        const label = this.tag(`${REACTION_COMPONENTS[reactionView.component]} ${fmt(value * units.f, units.d)} ${unit}`, node.x, node.y, node.z, 'joint-reaction-tag', this.props.selectedNodes?.includes(node.id) ? 50 : 14 * ratio);
+        const color = value < 0 ? P.neg : P.pos;
+        label.element.style.setProperty('--reaction-color', color);
+        if (reactionView.mode === 'bars') {
+          const bar = document.createElement('span');
+          bar.className = 'joint-reaction-bar';
+          bar.style.width = `${Math.round(ratio * 64)}px`;
+          bar.dataset.negative = String(value < 0);
+          label.element.append(bar);
+        } else {
+          label.element.style.background = `color-mix(in srgb, ${color} ${Math.round(ratio * 64 + 12)}%, var(--panel-solid))`;
+        }
+        this.dyn.add(label);
+      }
+    }
+
+    if (display === 'design' && this.props.ratios) {
+      const members = model.members.filter((member) => this.visible(member) && this.props.ratios!.has(member.id));
+      for (const member of members) {
+        if (this.props.clipZ == null && members.length > 90 && !selected.has(member.id) && this.props.designStatuses?.get(member.id) === 'ok') continue;
+        const a = nodes.get(member.i)!, b = nodes.get(member.j)!;
+        const ratio = this.props.ratios.get(member.id)!;
+        const status = this.props.designStatuses?.get(member.id) ?? 'warn';
+        this.dyn.add(this.tag(`D/C ${fmt(ratio, 2)}`, (a.x + b.x) / 2, (a.y + b.y) / 2, this.props.clipZ ?? (a.z + b.z) / 2,
+          `force-value-tag design-value-tag design-value-tag--${status}`, selected.has(member.id) ? 50 : status === 'fail' ? 20 : status === 'warn' ? 10 : 0));
+      }
+    }
+
+    if (this.props.drawStart) {
+      const [x, y, z] = this.props.drawStart;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([x, y, z], 3));
+      this.dyn.add(new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(P.sel), size: 14, sizeAttenuation: false, depthTest: false })));
+    }
+    const marks = new Map<string, string>();
+    for (const group of model.designGroups ?? []) {
+      for (const id of group.members) marks.set(id, group.name);
+    }
+    const memberLabel = (member: Model['members'][number]) => member.name ?? marks.get(member.id) ?? member.id;
+    const planZ = this.props.clipZ;
+    if (opts.memberLabels && planZ != null && !this.props.hero) {
+      for (const m of model.members) {
+        if (selected.has(m.id) && selected.size <= 3) continue;
+        const a = nodes.get(m.i), b = nodes.get(m.j);
+        if (!a || !b) continue;
+        const atLevel = m.kind === 'column'
+          ? Math.abs(Math.max(a.z, b.z) - planZ) < 1e-6
+          : Math.abs(a.z - planZ) < 1e-6 && Math.abs(b.z - planZ) < 1e-6;
+        if (atLevel) this.dyn.add(this.tag(memberLabel(m), (a.x + b.x) / 2, (a.y + b.y) / 2, planZ, 'member-id-tag'));
+      }
+    }
+    for (const id of selected) {
+      const m = model.members.find((x) => x.id === id);
+      if (!m || !this.visible(m)) continue;
+      const [pa, pb] = memberEnds(nodes.get(m.i)!, nodes.get(m.j)!, m.offset);
+      const a = { x: pa[0], y: pa[1], z: pa[2] }, b = { x: pb[0], y: pb[1], z: pb[2] };
+      const c = hex(P.sel);
+      this.dyn.add(this.lines([a.x, a.y, a.z, b.x, b.y, b.z], [...c, ...c], 5));
+      this.dyn.add(this.lines([a.x, a.y, a.z, b.x, b.y, b.z], [...c, ...c], 12, 0.22));
+      if (selected.size <= 3) this.dyn.add(this.tag(memberLabel(m), (a.x + b.x) / 2, (a.y + b.y) / 2, planZ ?? (a.z + b.z) / 2, 'memtag'));
+    }
+    const sn = this.props.selectedNodes ?? [];
+    if (sn.length) {
+      const pts: number[] = [];
+      for (const id of sn) { const n = nodes.get(id); if (n && (this.props.clipZ == null || Math.abs(n.z - this.props.clipZ) < 1e-6)) pts.push(n.x, n.y, n.z); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.dyn.add(new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(P.sel), size: 12, sizeAttenuation: false, depthTest: false })));
+      if (sn.length <= 3) for (const id of sn) { const n = nodes.get(id); if (n) this.dyn.add(this.tag(id, n.x, n.y, n.z, 'memtag')); }
+    }
+  }
+
+  draw() {
+    const r = this.renderer;
+    r.setViewport(0, 0, this.w, this.h);
+    r.setScissorTest(false);
+    r.clear();
+    r.render(this.scene, this.camera);
+    this.drawLabels();
+    if (!this.props?.hero && (this.props?.opts ?? defaultViewOpts).axes) {
+      const s = 96;
+      const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize().multiplyScalar(4);
+      this.gizmoCam.position.copy(dir);
+      this.gizmoCam.lookAt(0, 0, 0);
+      r.setScissorTest(true);
+      r.setScissor(12, 12, s, s);
+      r.setViewport(12, 12, s, s);
+      r.clearDepth();
+      r.render(this.gizmo, this.gizmoCam);
+      r.setScissorTest(false);
+    }
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.clear(this.dyn);
+    this.clear(this.stat);
+    this.controls.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    document.fonts.removeEventListener('loadingdone', this.labelFontChanged);
+    this.labels.remove();
+    this.rubberBand.remove();
+    this.selectionBand.remove();
+  }
+}
+
+export default function Viewport(props: ViewportProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const ctl = useRef<Ctl | null>(null);
+  useEffect(() => {
+    if (!host.current) return;
+    let c: Ctl;
+    try {
+      c = new Ctl(host.current, !!props.hero);
+    } catch {
+      host.current.innerHTML = '<div style="padding:24px;color:#4f5d70">เบราว์เซอร์นี้เปิด WebGL ไม่ได้ จึงแสดงโมเดล 3 มิติไม่ได้</div>';
+      return;
+    }
+    ctl.current = c;
+    c.update(props);
+    return () => { c.dispose(); ctl.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { ctl.current?.update(props); });
+  return <div ref={host} style={{ position: 'absolute', inset: 0, overflow: 'hidden', zIndex: 0 }} />;
+}

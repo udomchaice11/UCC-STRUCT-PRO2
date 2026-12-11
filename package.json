@@ -1,7 +1,7 @@
 {
   "name": "ucc-struct",
   "private": true,
-  "version": "0.17.0",
+  "version": "0.8.1",
   "workspaces": [
     "packages/solver",
     "apps/web",

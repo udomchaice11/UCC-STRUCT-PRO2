@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "generatedBy": "UCC STRUCT Phase 4",
+  "units": "kN-m",
+  "instructions": [
+    "Open each exported file in the named program and run linear static analysis.",
+    "Enter measured values in actual-results-template.csv without changing metric_id.",
+    "Compare absolute magnitudes when a target program reports reactions with the opposite sign convention.",
+    "Record program name/version, import warnings, and any manual edits required."
+  ],
+  "cases": [
+    {
+      "id": "frame-portal",
+      "title": "Portal frame: SAP2000 / ETABS / midas",
+      "files": [
+        "frame-portal.s2k",
+        "frame-portal.e2k",
+        "frame-portal.mgt"
+      ],
+      "metrics": [
+        {
+          "id": "WX_B_UX_MM",
+          "label": "WX displacement at B, UX",
+          "unit": "mm",
+          "expected": 2.1432923464603015,
+          "tolerancePercent": 0.5
+        },
+        {
+          "id": "WX_SUM_RX_KN",
+          "label": "WX support reaction sum, RX force",
+          "unit": "kN",
+          "expected": -49.99999999999977,
+          "tolerancePercent": 0.1,
+          "note": "Sign follows global reaction convention."
+        },
+        {
+          "id": "DL_SUM_RZ_KN",
+          "label": "DL support reaction sum, vertical",
+          "unit": "kN",
+          "expected": 124.79999999999998,
+          "tolerancePercent": 0.1
+        }
+      ]
+    },
+    {
+      "id": "safe-slab",
+      "title": "Slab on point springs: SAFE",
+      "files": [
+        "safe-slab.f2k"
+      ],
+      "metrics": [
+        {
+          "id": "SDL_MIN_UZ_MM",
+          "label": "SDL maximum downward displacement",
+          "unit": "mm",
+          "expected": -0.9999999999999927,
+          "tolerancePercent": 1
+        },
+        {
+          "id": "SDL_SUM_RZ_KN",
+          "label": "SDL vertical point-spring force sum",
+          "unit": "kN",
+          "expected": 359.9999999999973,
+          "tolerancePercent": 0.1
+        }
+      ]
+    }
+  ]
+}

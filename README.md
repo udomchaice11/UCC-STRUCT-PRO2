@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.16.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.8.1
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -28,13 +28,12 @@ Worker › Settings › Variables and Secrets
 | `GEMINI_API_KEY` | Secret | เปิดผู้ช่วย AI ให้ทุกคนใช้คีย์ของบริษัท โดยไม่ต้องแจกคีย์ |
 | `GEMINI_MODEL` | Text | ชื่อโมเดล ค่าเริ่ม `gemini-flash-latest` |
 | `ADMIN_PASSWORD` | Secret | ตั้งรหัสผู้ดูแลคนแรกจาก Cloudflare แทนหน้าตั้งค่าครั้งแรก |
-| `VITE_LONGDO_MAP_API_KEY` | Build variable | เปิด Longdo Map ในแผง CFD site locator; key ปรากฏใน browser จึงควรจำกัด referrer/domain ที่ Longdo console |
 
 โมเดลที่ใหญ่กว่าประมาณ 2 MB หลังบีบอัดต้องใช้ R2: เปิด R2 แล้วเพิ่ม `"r2_buckets": [{ "binding": "MODELS", "bucket_name": "ucc-struct-models" }]` ใน `wrangler.jsonc`
 
-### Static upload
+### ดูหน้าตาเร็ว ๆ โดยไม่เชื่อม GitHub
 
-แพ็กเกจ 0.15.0 ไม่มี `ucc-struct-static.zip` เพราะ environment ที่สร้างรุ่นนี้ติด HTTP 403 ระหว่างติดตั้ง dependency จึงไม่ฝัง static build เก่าให้สับสน ให้ push sourceขึ้น GitHub แล้วใช้ Cloudflare build; เมื่อ build ผ่านจึงค่อยดาวน์โหลด `dist` ไปทำ static upload หากต้องการ
+Create application › Upload your static files › ลาก `index.html` กับโฟลเดอร์ `assets` จาก `ucc-struct-static.zip` (ไม่ใช่ซอร์สโค้ด) · โหมดนี้เป็นโหมดสาธิต ทุกอย่างเก็บในเบราว์เซอร์ของแต่ละคน
 
 ## กู้บัญชีผู้ดูแลระบบ
 
@@ -54,27 +53,17 @@ Worker › Settings › Variables and Secrets
 
 ## มีอะไรบ้าง
 
-- **ETABS-style result review 0.16.0** คลิกคาน/เสาแล้วดูแรงภายในของ Load Case หรือ Load Combination ที่เลือก, เลื่อนผลก่อนหน้า/ถัดไป, คลิก joint เพื่อดู displacement และ reaction FX–MZ และเลือกแสดง reaction เป็นสีหรือแถบเปรียบเทียบได้ทั้งโหมดอาคารและ General / SAP-style
-
-- **Wind Engine 0.13.0** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีพลศาสตร์คำนวณ Cg ตามบท 3 และ CL′/FL/RL, CT′/FT/RT, nW/nT, across-wind acceleration และการรวมผลบท 4.5 ตามสมการ (4-1)–(4-21); code design และ CFD D3Q19 หมุนได้ทุก 15° ส่วน CFD ยังเป็น reference cross-check และรูปทรงหลังคา/อาคารขั้นบันไดยังใช้ aerodynamic envelope โดยประมาณ
-- **Data-gated underground helpers** lift pit, ถังใต้ดิน และกำแพงกันดินไม่เดา Ka/γsoil/surcharge/ระดับน้ำอีกต่อไป; geometry สร้างได้ แต่แรงดิน/น้ำจะถูกบล็อกและเตือนจนผู้ใช้กรอกค่าจากโครงการ
-- **Section Designer / Built-up I** ใช้ได้ทั้งหน้า Define › Frame Sections ของโมดูลอาคารและโมดูล General; คำนวณ A, centroid, I22/I33, J, S, Z และ Aw จากแผ่น แล้วส่ง Z/Aw เข้า AISC design โดย compactness, LTB, web slenderness และงานเชื่อมยังต้องยืนยันจากรายละเอียดจริง
-- **Portal / tapered / PEB / cellular** โมดูล General สร้าง portal frame, tapered portal แบบแบ่งช่วง stiffness, PEB หลายเฟรมพร้อม longitudinal ties/bracing และ cellular-beam frame; cellular web-post buckling/Vierendeel ใช้ data gate ตามกำลังจากวิธีที่ตรวจสอบแล้ว ไม่เดาค่า
-- **AISC 360-22 + จุดต่อ (Partial/Data-gated)** ตรวจ tension/compression buckling, H1, flexure/shear เมื่อ section qualification ครบ; เพิ่ม base-plate bearing/plate screen, bolt shear, fillet weld และ plate shear ส่วน anchor Chapter 17, block shear, bearing/tear-out, eccentric group และ prying ยังบล็อกจนมี geometry/capacity จริง
-- **Precast fabrication + lifting/openings 0.15.0** รองรับแนวตัดอัตโนมัติหรือ manual cuts, ปริมาณแผ่น/คอนกรีต/แบบข้าง, casting-bed cycles/load, แบบหล่อแนวตั้งแบบ data-gated, ระบบรอยต่อ grouted sleeve-loop / welded plate / proprietary; เพิ่มจุดยกและสมดุลแรง/โมเมนต์กับ sling angle/imbalance/SWL ที่ผู้ใช้ยืนยัน พร้อมตรวจช่องเปิดและเหล็ก replacement รอบ jamb/header/sill
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
-- **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shearและกู้ member/shell force envelope ไปยัง design, และ P-Δ/P-δ แบบ iterative geometric stiffness
-- **Shell FEM Phase 2** element 4 จุดต่อแบบ membrane + Mindlin/MITC4 plate มี drilling DOF และต่อร่วมกับคาน/เสาโดยใช้จุดต่อเดียวกัน รองรับพื้น ผนัง และ core; mesh พื้นตามกริดอัตโนมัติและแบ่งละเอียดรอบหัวเสา; slab design ใช้ M11/M22 design-strip envelope และ punching ใช้ Q13/Q23 envelope เมื่อมีผล shell
+- **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shear และ P-Δ/P-δ แบบ iterative geometric stiffness
+- **Shell FEM Phase 2** element 4 จุดต่อแบบ membrane + Mindlin/MITC4 plate มี drilling DOF และต่อร่วมกับคาน/เสาโดยใช้จุดต่อเดียวกัน รองรับพื้น ผนัง และ core; mesh พื้นตามกริดอัตโนมัติและแบ่งละเอียดรอบหัวเสา
 - **Concrete Design Phase 3** ตรวจความชะลูดเสาด้วย moment magnification ตาม ACI 318-19 6.6.4 หรือใช้ผล P-Δ ตาม ACI 6.7, ตรวจ drift และ stability coefficient θ ตาม มยผ. 1301/1302-61, ตรวจ strong column–weak beam, capacity-design shear และระยะปลอกเขตบานพับพลาสติก พร้อมรายการคำนวณ Input → equation → substituted values → result → criteria สำหรับทุกชิ้นส่วน
 - **File Connectivity Phase 4** อ่าน/เขียน SAFE `.f2k`/`.$sf` โดยตรง ครอบคลุม point, line, slab shell, restraint, point spring, load pattern/case, point/surface/line load และ load combination; สร้างชุด benchmark สำหรับเปิดเทียบใน SAP2000, ETABS, midas และ SAFE พร้อมค่าอ้างอิง/เกณฑ์คลาดเคลื่อน
 - **Verification Phase 5** ตรวจเทียบคำตอบทฤษฎีคานต่อเนื่อง portal frame, modal ของ shear building, แผ่น Timoshenko/Mindlin และ AISC P-Δ พร้อมแสดง % difference, เกณฑ์ผ่านรายกรณี และ Verification Manual PDF ใน Help; ผล SAP2000/ETABS/midas/SAFE ยังเป็น pending จนกว่าจะได้ผลจากโปรแกรมจริง
-- **PT Slab + PT Beam Design 0.15.0** PT slab กำหนด strand/จำนวนเส้น/jacking และดึงปลายเดียวหรือสองปลาย คำนวณ friction–wobble–anchor set–long-term loss ตามความยาว แยก PT-Transfer/PT-Final แล้วตรวจ stress, strength, bonded reinforcement, punching, balanced load และ long-term deflection ราย design strip พร้อมขั้นตอนคำนวณและ tendon-plan DXF; เพิ่ม standalone PT beam ช่วงเดียวสำหรับ transfer/service stress, flexural strength, bonded steel และ data-gated PT shear check
-- **Foundation Feedback** ใช้ service/strength reactions ออกแบบ pile cap 1–9 ต้น แล้วแทน fixed support ด้วย six-DOF pile-group spring เพื่อวิเคราะห์อาคารซ้ำ; เพิ่มตัวช่วยกฎกระทรวงฐานราก พ.ศ. 2566 สำหรับ allowable bearing/pile resistance และบังคับระยะเข็มกลุ่มอย่างน้อย 3D ตามข้อ 21; ค่า allowable และ pile stiffness ยังเป็นข้อมูลที่วิศวกรต้องยืนยันจากข้อมูลปฐพี/ผลทดสอบ
 - **โมเดล** กริดและชั้นอิสระ วาดคาน เสา พื้น จุดรองรับ Fixed / Pinned / Roller / กำหนดเอง คานลดระดับ (rigid offset) คานหงาย ปลดแรง เสาบนคาน บันได สีชิ้นส่วน กลุ่มออกแบบ (mark); คลิกขวายกเลิกคำสั่งวาด คลุมเลือกแบบ Window/Crossing และสร้าง Member เอียง/เยื้องจากพิกัด Global X/Y/Z ได้
 - **วัสดุและหน้าตัดราย Member** เพิ่มวัสดุและหน้าตัดได้หลายรายการ แล้ว Assign ให้ Member ที่เลือกทีละชิ้นหรือทั้งชุด; Member ใหม่เลือก material/section ก่อนสร้างได้
 - **พื้น** วาดในช่องคานหรือใส่ทุกช่องของชั้น วิเคราะห์ 3D ด้วย shell mesh อัตโนมัติ ถ่าย area load และแรงสมมูล PT เข้า shell โดยตรง; วิธีถ่ายลงคานเดิมยังใช้กับการวิเคราะห์ XY/โมเดลที่ไม่ mesh
-- **กฎหมาย/มาตรฐานไทย 0.11.0** เพิ่มข้อจำกัดการแอ่นตัวตาราง 1, หน่วยน้ำหนัก คสล. 23.5 และเหล็ก 77.0 kN/m³, การลดน้ำหนักจรตามชั้น/พื้นที่โดยไม่รวมซ้ำ, ข้อยกเว้นข้อ 20 และแรงลมตาราง 7 พร้อมตรวจ H≤40 m และ H≤3B ตามประกาศ พ.ศ. 2567; แผ่นดินไหวเพิ่มประเภท ก–ง, สิทธิ์ใช้วิธีแรงสถิต, 10 สมการข้อ 12 ทั้ง E/Ω0E, I=1.00/1.00/1.25/1.50, รายละเอียดเสารูปที่ 2 และแยกระบบแอ่งกรุงเทพฯ ประกาศ 7 โซนออกจาก มยผ. 10 โซนอย่างชัดเจน
+- **น้ำหนักตามมาตรฐานไทย** น้ำหนักจรตามประเภทการใช้ (กฎกระทรวง พ.ศ. 2566) แรงลมตามกฎกระทรวง พ.ศ. 2566 ข้อ 17 หรือ มยผ. 1311-50 แผ่นดินไหว มยผ. 1301/1302-61 วิธีแรงสถิตเทียบเท่า การรวมน้ำหนัก ACI 318-19 หรือกฎกระทรวง พ.ศ. 2566 (1.4D + 1.7L)
 - **ผลวิเคราะห์** รูปการเสียรูปแบบ Extrude (หน้าตัดจริง) ไดอะแกรม N V T M ความเค้น อัตราส่วนออกแบบ และ contour ของ shell M11/M22/Mmax พร้อมเส้น design strip แบบ SAFE
 - **ตรวจสอบด้วยมือ** สมดุลแรงทุก load case แรงในเสาจากพื้นที่รับน้ำหนัก statics ของคาน และขอบเขต wL²/24–wL²/8 เทียบกับ FEM
 - **ออกแบบ** คาน เสา พื้น ฐานรากแผ่เดี่ยว ฐานรากเสาเข็ม 1–9 ต้น ฐานรากแผ่ (Mat) บันได ผนังรับน้ำหนักสำเร็จรูป พร้อมรายการคำนวณ
@@ -106,8 +95,8 @@ Worker › Settings › Variables and Secrets
 
 ### แรงด้านข้างและหลังคา
 
-- **Define → แรงลม CFD 3 มิติ** คำนวณการไหล Lattice Boltzmann D3Q19 ใน Web Worker รอบ footprint รูปทรงอิสระและอาคารข้างเคียงหลายหลัง เลือก Longdo Map เป็น basemap/site locator แล้วนำเข้ารอยอาคารจาก OSM (ODbL) หรือ GeoJSON ของแบบสำรวจ โดยผู้ใช้ต้องตรวจแก้ความสูงทุกหลัง โปรแกรมแสดงภาพตัดสนามลม แรงดันเฉลี่ยรายช่วงชั้นและหลังคา แล้วนำแรงของอาคารเป้าหมายไปใช้เป็น Load Case `WCFD`
-- CFD ใช้อาคารแบบ extruded หลังคาราบ ตาข่ายหยาบระดับ reference และทิศ cardinal เพื่อศึกษา wind shielding/cross-check เท่านั้น ไม่ดึง geometry จาก Longdo content; Longdo key ตั้งผ่าน `VITE_LONGDO_MAP_API_KEY` และห้าม hard-code ให้ใช้กรณีแรงลมตาม มยผ. 1311-50 / ASCE 7-22 สำหรับการตรวจออกแบบตามข้อกำหนด
+- **Define → แรงลม CFD 3 มิติ** คำนวณการไหล Lattice Boltzmann D3Q19 ใน Web Worker ให้เลือกทิศและความเร็วลมขาเข้า โปรแกรมแสดงภาพตัดสนามลม แรงดันเฉลี่ยผนังสี่ด้านรายช่วงชั้น และแรงดันหลังคาราบ แล้วนำแรงไปใช้เป็น Load Case `WCFD` ตรวจลูกศรและ Run 3D ได้ทั้งโมเดลวาดเองและโมเดลวิซาร์ด ตั้ง Load Combination เองหากจะใช้ในการออกแบบ
+- CFD ใช้กรอบอาคารสี่เหลี่ยม ความเร็วขาเข้าคงที่ และผิวหลังคาราบสำหรับศึกษาเบื้องต้น แรงผนังเฉลี่ยกระจายสู่จุดต่อขอบอาคารตามระดับ พร้อมแสดงร้อยละการบังโดเมนและความต่างของแรงต้านเฉลี่ยช่วงท้าย ให้ใช้กรณีแรงลมตามมาตรฐานสำหรับการตรวจออกแบบตามข้อกำหนด
 - **Define → แผ่นดินไหว · คัดกรองกฎกระทรวง 2564** ตรวจบริเวณตามข้อ 3 ประเภท ขนาดอาคาร และเกณฑ์ตามข้อ 4 สำหรับอาคารทั่วไป พร้อมแสดงข้อกำหนดเรื่องการคำนวณแรงและรายละเอียดความเหนียวตามข้อ 6
 - **โมเดลจากวิซาร์ด → Define → น้ำหนักบรรทุก ลม แผ่นดินไหว** เลือก มยผ. 1301/1302-61 วิธีแรงสถิตเทียบเท่า กรอก Ss/S1 ตามอำเภอสำหรับอาคารนอกแอ่งกรุงเทพฯ ในแอ่งกรุงเทพฯ เลือกโซนตามรูป 1.4-5 และความหน่วง 2.5% หรือ 5% โปรแกรมประมาณ Sa ระหว่างค่าตาราง 1.4-4 หรือ 1.4-5 แบบเชิงเส้นในช่วง 0.01–6 วินาที การเลือกใช้วิธีสถิตให้ตรวจตามตาราง 2.7-1
 - **Display → ที่มาและลูกศรแรงลม / แผ่นดินไหว** แสดงตัวแปรที่ใช้และโหลดที่จุดต่อของ WX/WY/EX/EY
@@ -130,7 +119,7 @@ Worker › Settings › Variables and Secrets
 
 ### ยังไม่มี
 
-การเลือก drift limit อัตโนมัติตาม Risk Category/องค์ประกอบไม่ใช่โครงสร้าง (ค่าเริ่มต้น 0.020h ต้องให้วิศวกรตรวจ), การจัดกลุ่ม strong-column/weak-beam แยกตามระนาบของกรอบ 3D, `.skp` และ `.dwg` (รูปแบบปิด ให้ใช้ DXF / IFC / PDF), PT beam secondary moments/anchorage-zone/camber/long-term deflection แบบเต็ม และการจัดการช่องเปิด/ขอบอิสระของ punching perimeter อัตโนมัติ
+การเลือก drift limit อัตโนมัติตาม Risk Category/องค์ประกอบไม่ใช่โครงสร้าง (ค่าเริ่มต้น 0.020h ต้องให้วิศวกรตรวจ), การจัดกลุ่ม strong-column/weak-beam แยกตามระนาบของกรอบ 3D, `.skp` และ `.dwg` (รูปแบบปิด ให้ใช้ DXF / IFC / PDF), การตรวจ prestress loss/service stress แบบเต็ม และการจัดการช่องเปิด/ขอบอิสระของ punching perimeter อัตโนมัติ
 
 ไฟล์ SAP2000 / ETABS / midas / CSiBridge / SAFE ที่ส่งออกอ่านกลับได้ผลตรงกัน (ทดสอบอัตโนมัติ) ชุด `packages/solver/benchmarks/connectivity` และ `packages/solver/benchmarks/verification` เตรียมไฟล์ ค่าคาดหมาย และ `actual-results-template.csv` สำหรับทดสอบเปิดในโปรแกรมจริง แต่ผลจากโปรแกรมจริงยังเป็น **pending — awaiting results from the real programs** และต้องกรอกหลังทดลองกับโปรแกรมและไลเซนส์ของผู้ใช้
 
@@ -147,11 +136,7 @@ wrangler.jsonc    ตั้งค่า Worker (build หน้าเว็บ�
 
 ```bash
 npm install
-npm test            # 157 tests
+npm test            # 100 ชุดทดสอบ
 npx wrangler dev    # http://localhost:8787 (build หน้าเว็บให้เอง)
 npm run dev         # เฉพาะหน้าเว็บ โหมดสาธิต
 ```
-
-## UCC STRUCT 0.12.0
-
-เวอร์ชันนี้เน้นใช้งานง่ายและตรวจสอบที่มาได้: building helpers/roof presets, load-path cross-check ระหว่าง tributary area กับ FEM shell, deformation animation + step control, wind/seismic torsion, below-grade helpers และ SAP-style general structures. ดูรายละเอียดและข้อจำกัดที่ `UCC_STRUCT_0.12.0_CHANGELOG.md`.

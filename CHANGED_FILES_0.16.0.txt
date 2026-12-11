@@ -1,9 +1,0 @@
-CHANGED_FILES_0.16.0.txt
-README.md
-UCC_STRUCT_0.16.0_CHANGELOG.md
-package.json
-package-lock.json
-apps/web/src/components/Inspector.tsx
-apps/web/src/components/ResultsDock.tsx
-apps/web/src/pages/GeneralModule.tsx
-apps/web/src/pages/Workspace.tsx

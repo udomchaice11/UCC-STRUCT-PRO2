@@ -1,0 +1,6 @@
+case_id,metric_id,program,program_version,actual_value,unit,notes
+frame-portal,WX_B_UX_MM,,,,mm,
+frame-portal,WX_SUM_RX_KN,,,,kN,
+frame-portal,DL_SUM_RZ_KN,,,,kN,
+safe-slab,SDL_MIN_UZ_MM,,,,mm,
+safe-slab,SDL_SUM_RZ_KN,,,,kN,
