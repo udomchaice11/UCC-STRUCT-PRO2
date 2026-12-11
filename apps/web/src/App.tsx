@@ -5,13 +5,14 @@ import Login from './pages/Login';
 import Workspace from './pages/Workspace';
 import Account from './pages/Account';
 import DesignModule from './pages/DesignModule';
+import GeneralModule from './pages/GeneralModule';
 import { DEVELOPER_NAME, Wordmark } from './components/Brand';
 import { useTheme } from './lib/theme';
 
-type Route = 'login' | 'home' | 'building' | 'account' | 'design' | 'design-precast';
+type Route = 'login' | 'home' | 'building' | 'general' | 'account' | 'design' | 'design-precast';
 const readHash = (): Route => {
   const h = location.hash.replace('#', '');
-  return (['home', 'building', 'login', 'account', 'design', 'design-precast'] as const).includes(h as Route) ? (h as Route) : 'home';
+  return (['home', 'building', 'general', 'login', 'account', 'design', 'design-precast'] as const).includes(h as Route) ? (h as Route) : 'home';
 };
 
 export default function App() {
@@ -67,6 +68,7 @@ export default function App() {
   }
   if (route === 'account') return <Account user={user} backend={backend} onBack={() => go('home')} />;
   if (route === 'design' || route === 'design-precast') return <DesignModule key={route} start={route === 'design-precast' ? 'wall' : undefined} onBack={() => (history.length > 1 ? history.back() : go('home'))} />;
+  if (route === 'general') return <GeneralModule onBack={() => go('home')} />;
   if (route === 'building') {
     return <Workspace key={projectId ?? 'new'} user={user} backend={backend} projectId={projectId} onHome={() => go('home')} theme={theme} setTheme={setTheme} />;
   }

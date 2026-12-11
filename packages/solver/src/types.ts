@@ -301,12 +301,23 @@ export interface FoundationAssignment {
   useInAnalysis?: boolean;
 }
 
+export interface ModelFeatureTrace {
+  id: string;
+  type: string;
+  /** Human-readable assumptions and load-path note. */
+  note: string;
+  /** Model objects created or affected by the helper. */
+  sourceIds: string[];
+}
+
 export interface ModelMeta {
   cfdWind?: Record<string, { summary: CfdWindSummary; stale?: boolean }>;
   /** Code-based design wind cases. CFD remains a separate reference result. */
   windEngine?: Record<string, { result: WindCodeResult; stale?: boolean }>;
   foundations?: FoundationAssignment[];
   ptErrors?: string[];
+  /** Traceable objects inserted by the building helper templates. */
+  features?: ModelFeatureTrace[];
   mode?: 'building' | 'general' | 'bridge';
   gridX?: { label: string; x: number }[];
   gridY?: { label: string; y: number }[];

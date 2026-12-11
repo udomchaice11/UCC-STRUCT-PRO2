@@ -5,6 +5,8 @@ import { WIND_ZONES, windCe, type WindZone } from './thai';
 /** Wind-code engine. Design actions come from a code plug-in; CFD is a reference cross-check only. */
 export type WindCodeId = 'DPT-1311-50' | 'ASCE7-22';
 export type WindMethod = 'static' | 'dynamic' | 'directional' | 'envelope' | 'components-cladding';
+/** DPT 1311-50 Fig. 2.2 / ASCE directional Cases 1–4. P/M are the two torsion signs. */
+export type WindLoadPattern = 'A' | 'B+' | 'B-' | 'C' | 'D+' | 'D-';
 export type WindTerrain = 'A' | 'B' | 'C' | 'D';
 export type WindFace = 'X−' | 'X+' | 'Y−' | 'Y+' | 'Roof';
 export type WindSurfaceZone = 'windward' | 'leeward' | 'side' | 'roof-interior' | 'roof-edge' | 'roof-corner';
@@ -19,6 +21,8 @@ export interface WindCodeInput {
   /** Occupancy used only for the B.E. 2567 clause 24 peak-acceleration limit. */
   occupancy?: 'residential' | 'commercial';
   method: WindMethod;
+  /** A=100%; B=75%+torsion; C=75% in both principal directions; D=56.25% in both+torsion. */
+  loadPattern?: WindLoadPattern;
   /** ASCE 7-22 basic wind speed, m/s. */
   basicSpeed?: number;
   airDensity?: number;
@@ -136,7 +140,10 @@ const outward: Record<WindFace, [number, number, number]> = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const normalizeWindAngle = (angle: number) => ((Math.round(angle / 15) * 15) % 360 + 360) % 360;
-export const windEngineCaseId = (angle: number) => `W${String(normalizeWindAngle(angle)).padStart(3, '0')}`;
+export const windEngineCaseId = (angle: number, pattern: WindLoadPattern = 'A') => {
+  const base = `W${String(normalizeWindAngle(angle)).padStart(3, '0')}`;
+  return pattern === 'A' ? base : `${base}-${pattern.replace('+', 'P').replace('-', 'M')}`;
+};
 export const windEngineGeometry = (model: Model) => cfdWindGeometry(model);
 
 /** DPT 1311-50 Eqs. (3-1)–(3-3), including the stated lower and upper bounds. */
@@ -231,6 +238,22 @@ function classifyFace(face: WindFace, dx: number, dy: number): { zone: WindSurfa
   return { zone: 'side', cp: -0.7 };
 }
 
+export interface WindPatternFactors {
+  primary: number;
+  perpendicular: number;
+  torsionSign: -1 | 0 | 1;
+  eccentricityRatio: 0 | 0.15;
+  source: string;
+}
+
+/** DPT 1311-50 Fig. 2.2: 0.563 = 0.75×0.75; e = ±0.15B. ASCE Ch.27 uses the matching four directional cases. */
+export function windPatternFactors(pattern: WindLoadPattern = 'A'): WindPatternFactors {
+  if (pattern === 'A') return { primary: 1, perpendicular: 0, torsionSign: 0, eccentricityRatio: 0, source: 'Case A/1 · 100% principal wind' };
+  if (pattern === 'B+' || pattern === 'B-') return { primary: 0.75, perpendicular: 0, torsionSign: pattern === 'B+' ? 1 : -1, eccentricityRatio: 0.15, source: 'Case B/2 · 75% principal wind + ±15% eccentricity torsion' };
+  if (pattern === 'C') return { primary: 0.75, perpendicular: 0.75, torsionSign: 0, eccentricityRatio: 0, source: 'Case C/3 · 75% simultaneous orthogonal winds' };
+  return { primary: 0.5625, perpendicular: 0.5625, torsionSign: pattern === 'D+' ? 1 : -1, eccentricityRatio: 0.15, source: 'Case D/4 · 56.25% simultaneous orthogonal winds + ±15% torsion' };
+}
+
 /** Calculate code design pressures, face zones, and story actions for any 15° direction. */
 export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeResult {
   const geometry = windEngineGeometry(model);
@@ -242,9 +265,13 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
   if (input.code === 'DPT-1311-50' && input.method === 'static' && input.terrain === 'C') throw new Error('ภูมิประเทศแบบ C ใช้กับวิธีอย่างละเอียด/พลศาสตร์ตาม มยผ. 1311-50 บทที่ 3');
   if (input.code === 'DPT-1311-50' && input.terrain === 'D') throw new Error('มยผ. 1311-50 รองรับภูมิประเทศ A/B สำหรับวิธีอย่างง่าย และ A/B/C สำหรับวิธีอย่างละเอียด');
   const theta = input.angle * Math.PI / 180, dx = Math.cos(theta), dy = Math.sin(theta);
+  const px = -dy, py = dx;
+  const activePattern: WindLoadPattern = input.loadPattern ?? (input.method === 'envelope' ? 'B+' : 'A');
+  const factors = windPatternFactors(activePattern);
   const Lx = geometry.maxX - geometry.minX, Ly = geometry.maxY - geometry.minY;
   const base = geometry.floors[0].z, top = geometry.floors.at(-1)!.z, H = top - base;
   const breadth = Math.abs(dx) * Ly + Math.abs(dy) * Lx;
+  const perpendicularBreadth = Math.abs(px) * Ly + Math.abs(py) * Lx;
   const plugin = (z: number) => input.code === 'DPT-1311-50' ? dptPlugin(input, z, H, breadth) : ascePlugin(input, z);
   const topCode = plugin(top);
   const stories: WindStoryResult[] = geometry.floors.slice(1).map((floor, index) => {
@@ -253,10 +280,17 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
     const code = plugin(floor.z);
     const pressure = code.windward - code.leeward;
     const projectedArea = breadth * tributaryHeight;
-    const magnitude = pressure * projectedArea;
+    const primary = pressure * projectedArea;
+    const secondary = pressure * perpendicularBreadth * tributaryHeight;
+    const force: [number, number, number] = [
+      factors.primary * primary * dx + factors.perpendicular * secondary * px,
+      factors.primary * primary * dy + factors.perpendicular * secondary * py,
+      0,
+    ];
+    const torsionBase = factors.primary * primary * 0.15 * breadth + factors.perpendicular * secondary * 0.15 * perpendicularBreadth;
+    const torsion = factors.torsionSign * torsionBase;
     const receivers = model.nodes.filter((node) => Math.abs(node.z - floor.z) < 1e-5).map((node) => node.id);
-    return { story: floor.story, z: floor.z, bottom, tributaryHeight, pressure, projectedArea,
-      force: [magnitude * dx, magnitude * dy, 0], torsion: input.method === 'envelope' ? magnitude * Math.max(Lx, Ly) * 0.15 : 0, receivers };
+    return { story: floor.story, z: floor.z, bottom, tributaryHeight, pressure, projectedArea, force, torsion, receivers };
   });
   const wallAreaX = Ly * H, wallAreaY = Lx * H;
   const surfaces: WindSurfaceResult[] = faces.map((face) => {
@@ -273,8 +307,13 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
     { title: 'Input', equation: input.code === 'DPT-1311-50' ? 'Vstrength = TF·V₅₀' : 'V = basic wind speed', substitution: input.code === 'DPT-1311-50' ? `${province?.name ?? 'กรุงเทพมหานคร'} · กลุ่ม ${province?.zone ?? '1'} · ${province?.TF ?? 1} × ${province?.V50 ?? 25}` : `V = ${topCode.speed.toFixed(1)} m/s · Exposure ${input.terrain}`, result: `V = ${topCode.speed.toFixed(1)} m/s` },
     { title: 'Velocity pressure', equation: input.code === 'DPT-1311-50' ? 'q = ½ρ(TF·V₅₀)²' : 'qz = 0.613KzKztKdKeV²', substitution: input.code === 'DPT-1311-50' ? `½ × ${(input.airDensity ?? 1.25).toFixed(3)} × ${topCode.speed.toFixed(1)}²` : `0.613 × ${topCode.Ce.toFixed(3)} × ${(input.Kzt ?? 1).toFixed(2)} × ${input.method === 'components-cladding' ? '1.00' : '0.85'} × ${(input.Ke ?? 1).toFixed(2)} × ${topCode.speed.toFixed(1)}²`, result: `q = ${topCode.q.toFixed(3)} kPa` },
     { title: 'Design pressure', equation: input.code === 'DPT-1311-50' ? 'p = Iw·q·Ce·Cg·Cp' : 'p = qz·GCp − qi·GCpi', substitution: input.code === 'DPT-1311-50' ? `${topCode.Iw.toFixed(2)} × ${topCode.q.toFixed(3)} × ${topCode.Ce.toFixed(3)} × ${topCode.Cg.toFixed(3)} × Cp` : `${topCode.q.toFixed(3)} × Cp (external-pressure envelope)`, result: `p(windward) = ${topCode.windward.toFixed(3)} kPa · p(leeward) = ${topCode.leeward.toFixed(3)} kPa` },
-    { title: 'Story force', equation: 'Fᵢ = (pwindward − pleeward)·Aprojected,i', substitution: `${stories.length} story bands · breadth ${breadth.toFixed(2)} m · direction ${input.angle}°`, result: `ΣF = ${stories.reduce((sum, row) => sum + Math.hypot(row.force[0], row.force[1]), 0).toFixed(2)} kN` },
+    { title: 'Story force', equation: 'Fᵢ = (pwindward − pleeward)·Aprojected,i', substitution: `${stories.length} story bands · breadth ${breadth.toFixed(2)} m · direction ${input.angle}°`, result: `ΣF = ${stories.reduce((sum, row) => sum + Math.hypot(row.force[0], row.force[1]), 0).toFixed(2)} kN · Σ|MT| = ${stories.reduce((sum, row) => sum + Math.abs(row.torsion), 0).toFixed(2)} kN·m` },
   ];
+  if (raw.loadPattern || input.method === 'envelope') steps.splice(3, 0, {
+    title: 'Directional/torsion pattern', equation: factors.source,
+    substitution: `primary ${factors.primary.toFixed(4)} · perpendicular ${factors.perpendicular.toFixed(4)} · e ${factors.eccentricityRatio.toFixed(2)}B · sign ${factors.torsionSign}`,
+    result: `pattern ${activePattern}`,
+  });
   if (topCode.dynamic) steps.splice(2, 0, {
     title: 'Dynamic gust factor', equation: 'Cg = 1 + gp·(σ/μ);  σ/μ = √[(K/CeH)(B+sF/βD)]',
     substitution: `K ${topCode.dynamic.K.toFixed(2)} · CeH ${topCode.dynamic.CeH.toFixed(3)} · B ${topCode.dynamic.B.toFixed(3)} · s ${topCode.dynamic.s.toFixed(3)} · F ${topCode.dynamic.F.toFixed(3)} · βD ${topCode.dynamic.beta.toFixed(3)} · gp ${topCode.dynamic.peakFactor.toFixed(3)}`,
@@ -295,7 +334,8 @@ export function calculateWindCode(model: Model, raw: WindCodeInput): WindCodeRes
   if (input.code === 'ASCE7-22') warnings.push('ตรวจสอบ basic wind speed, exposure, enclosure classification, topography และ GCpi กับตำแหน่งโครงการจริงก่อนออกแบบ');
   if (input.method === 'components-cladding') warnings.push('C&C แสดงแรงดันโซนผิว; การถ่ายแรงทั้งอาคารยังใช้ผลรวม MWFRS ที่ระดับชั้น');
   if (input.code === 'DPT-1311-50' && input.method === 'dynamic' && input.dampingRatio == null) warnings.push('วิธีพลศาสตร์ใช้ βD = 0.010 เป็นค่าเริ่มต้น; ยืนยันจากอาคารลักษณะใกล้เคียงตามข้อ 3.5');
-  return { caseId: windEngineCaseId(input.angle), input, geometry, referenceSpeed: topCode.speed, referencePressure: topCode.q, gustFactor: topCode.Cg, surfaces, stories, steps, warnings,
+  if (input.code === 'DPT-1311-50') warnings.push(`การรวมผลใช้ ${factors.source} ตาม มยผ. 1311-50 ข้อ 2.8/รูป 2.2; วิธีพลศาสตร์ใช้การรวมบท 4.5 และควรตรวจ CT′, FT, nT ของอาคารจริงเมื่อ H>80 m หรือ H/WD>3`);
+  return { caseId: windEngineCaseId(input.angle, input.loadPattern), input, geometry, referenceSpeed: topCode.speed, referencePressure: topCode.q, gustFactor: topCode.Cg, surfaces, stories, steps, warnings,
     dynamic: topCode.dynamic, serviceability, designBasis: 'code' };
 }
 

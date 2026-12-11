@@ -10,7 +10,7 @@ import type { Theme } from '../lib/theme';
 
 const MODES = [
   { id: 'building', name: 'อาคาร', like: 'ทำงานแบบ ETABS', color: 'var(--building)', points: ['วิซาร์ดขึ้นโมเดล กริด ชั้น พื้น น้ำหนัก ลม แผ่นดินไหว', 'รัน 3D ทั้งอาคาร หรือ XY ทีละชั้น', 'ออกแบบเหล็กเสริม คาน เสา พื้น ฐานราก พร้อมรายการคำนวณ'], ready: true },
-  { id: 'general', name: 'โครงสร้างทั่วไป', like: 'แบบ SAP2000 / midas Gen', color: 'var(--general)', points: ['วาง node และ element ได้อิสระ', 'หลังคา ทรัส โกดัง', 'เหล็ก AISC 360-22 ASD / LRFD'], ready: false },
+  { id: 'general', name: 'โครงสร้างทั่วไป', like: 'แบบ SAP2000 / midas Gen', color: 'var(--general)', points: ['Template Pratt / Howe / Warren / gable / sign / space frame', 'ใช้ frame solver, load cases, combos, Modal และผล 3D ชุดเดียวกับอาคาร', 'รองรับโมเดลอิสระ; การออกแบบเหล็ก AISC ยังต้องตรวจภายนอก'], ready: true },
   { id: 'bridge', name: 'สะพาน', like: 'แบบ CSiBridge / midas Civil', color: 'var(--bridge)', points: ['Moving load, lane, influence', 'I-Girder, U-Girder, อัดแรง', 'AASHTO LRFD และ LFD'], ready: false },
 ];
 
@@ -128,8 +128,8 @@ export default function Home({ user, backend, onOpen, onLogout, onAccount, theme
               <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--mute)', fontSize: 14 }}>
                 {m.points.map((p) => <li key={p}>{p}</li>)}
               </ul>
-              <button className={`btn ${m.ready ? 'btn-primary' : ''}`} disabled={!m.ready} onClick={() => onOpen()} style={{ marginTop: 'auto' }}>
-                {m.ready ? <>เปิดโหมดอาคาร <ArrowRight size={16} /></> : 'เร็ว ๆ นี้'}
+              <button className={`btn ${m.ready ? 'btn-primary' : ''}`} disabled={!m.ready} onClick={() => m.id === 'general' ? location.hash = 'general' : onOpen()} style={{ marginTop: 'auto' }}>
+                {m.ready ? <>เปิดโหมด{m.name} <ArrowRight size={16} /></> : 'เร็ว ๆ นี้'}
               </button>
             </article>
           ))}

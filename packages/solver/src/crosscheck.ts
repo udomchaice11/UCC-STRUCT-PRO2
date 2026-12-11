@@ -19,6 +19,20 @@ export interface CheckRow {
   how: string;
 }
 
+export interface SlabLoadPathRow {
+  panel: string;
+  story: string;
+  caseId: string;
+  area: number;
+  areaLoad: number;
+  tributaryForce: number;
+  femForce: number;
+  differencePercent: number;
+  receivers: string[];
+  trace: string[];
+  ok: boolean;
+}
+
 const pct = (a: number, b: number) => (Math.abs(a) + Math.abs(b) < 1e-9 ? 0 : (100 * (b - a)) / Math.max(Math.abs(a), 1e-9));
 
 /** Resultant of the applied loads (FX, FY, FZ) of one load case, from the load definitions. */
@@ -143,6 +157,52 @@ export function tributaryChecks(model: Model, a: AnalysisResult, comboId?: strin
     const hand = (total * At) / A;
     const d = pct(hand, R[2]);
     rows.push({ item: `${s.node} · P ฐานเสา`, hand, fem: R[2], unit: 'kN', diff: d, ok: Math.abs(d) <= 30, how: `พื้นที่รับน้ำหนัก ${At.toFixed(2)} m² × น้ำหนักเฉลี่ย ${(total / A).toFixed(2)} kN/m² (${combo.id}) · ต่างได้ราว ±30% จากความต่อเนื่องของคานและผนังที่ลงขอบอาคาร` });
+  }
+  return rows;
+}
+
+/**
+ * Side-by-side slab transfer ledger. `frameModel` retains tributary member loads; `femModel` is the
+ * shell-meshed analysis model. Totals must agree even though stiffness redistributes reactions.
+ */
+export function slabLoadPathChecks(frameModel: Model, femModel: Model, caseId: string): SlabLoadPathRow[] {
+  const frameNodes = new Map(frameModel.nodes.map((node) => [node.id, node]));
+  const frameMembers = new Map(frameModel.members.map((member) => [member.id, member]));
+  const femNodes = new Map(femModel.nodes.map((node) => [node.id, node]));
+  const femShells = new Map((femModel.shells ?? []).map((shell) => [shell.id, shell]));
+  const memberLength = (id: string) => {
+    const member = frameMembers.get(id); if (!member) return 0;
+    const a = frameNodes.get(member.i), b = frameNodes.get(member.j); if (!a || !b) return 0;
+    return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  };
+  const shellArea = (id: string) => {
+    const shell = femShells.get(id); if (!shell) return 0;
+    const points = shell.nodes.map((node) => femNodes.get(node)).filter(Boolean) as Model['nodes'];
+    if (points.length !== 4) return 0;
+    const triangle = (a: Model['nodes'][number], b: Model['nodes'][number], c: Model['nodes'][number]) => {
+      const ab = [b.x - a.x, b.y - a.y, b.z - a.z], ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+      return 0.5 * Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]);
+    };
+    return triangle(points[0], points[1], points[2]) + triangle(points[0], points[2], points[3]);
+  };
+  const rows: SlabLoadPathRow[] = [];
+  for (const panel of frameModel.meta?.slabs ?? []) {
+    if (panel.type === 'cantilever') continue;
+    const area = Math.abs((panel.x1 - panel.x0) * (panel.y1 - panel.y0));
+    const frameLoads = frameModel.memberLoads.filter((load) => load.src === panel.id && load.case === caseId && load.dir !== 'T');
+    const tributaryForce = Math.abs(frameLoads.reduce((sum, load) => sum + 0.5 * (load.w + (load.w2 ?? load.w)) * ((load.b ?? 1) - (load.a ?? 0)) * memberLength(load.member), 0));
+    const shellLoads = (femModel.shellLoads ?? []).filter((load) => load.src === panel.id && load.case === caseId);
+    const femForce = shellLoads.reduce((sum, load) => sum + Math.hypot(...load.q) * shellArea(load.shell), 0);
+    const areaLoad = area > 0 ? Math.max(tributaryForce, femForce) / area : 0;
+    const differencePercent = tributaryForce + femForce < 1e-9 ? 0 : 100 * (femForce - tributaryForce) / Math.max(tributaryForce, 1e-9);
+    const receivers = [...new Set(frameLoads.map((load) => load.member))];
+    rows.push({ panel: panel.id, story: panel.story, caseId, area, areaLoad, tributaryForce, femForce, differencePercent,
+      receivers, ok: Math.abs(differencePercent) <= 0.5,
+      trace: [
+        `${panel.id} · A = ${area.toFixed(3)} m² · q = ${areaLoad.toFixed(3)} kN/m²`,
+        `Tributary: ${frameLoads.length} line-load segments → ${receivers.join(', ') || 'no frame receiver'} → columns → supports`,
+        `FEM shell: ${shellLoads.length} shell patches → shell nodes → connected frames/walls → supports`,
+      ] });
   }
   return rows;
 }

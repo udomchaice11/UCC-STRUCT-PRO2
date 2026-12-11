@@ -113,6 +113,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
   const [runDim, setRunDim] = useState<'3D' | 'XY'>('3D');
   const [analysisSetup, setAnalysisSetup] = useState<AnalysisSetupState>({ modal: false, modes: 12, spectrum: false, spectrumMethod: 'CQC', damping: 0.05, pDelta: false, pDeltaCase: 'DL' });
   const [advancedShape, setAdvancedShape] = useState<{ label: string; shape: Float64Array; animate: boolean } | null>(null);
+  const [deformationPlaying, setDeformationPlaying] = useState(false);
   const [animationPhase, setAnimationPhase] = useState(1);
   const [active, setActive] = useState<0 | 1>(1);
   const [views, setViews] = useState<[ViewPreset, ViewPreset]>(['3d', 'top']);
@@ -191,6 +192,8 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
     setDisplacement(undefined);
     setReport(false);
     setAdvancedShape(null);
+    setDeformationPlaying(false);
+    setAnimationPhase(1);
   };
   const inspectModel = () => {
     const errors = checkModel(model);
@@ -282,7 +285,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
   };
   const a = reply?.ok ? reply.a : null;
   useEffect(() => {
-    if (!advancedShape?.animate) { setAnimationPhase(1); return; }
+    if (!deformationPlaying) return;
     let frame = 0;
     let last = 0;
     const tick = (time: number) => {
@@ -291,7 +294,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [advancedShape]);
+  }, [deformationPlaying]);
   const ds = useMemo(() => (designOn && a ? designAll(model, a, designCode) : null), [designOn, a, model, designCode]);
   const startDesign = () => {
     if (!a) { setToast('กด Run และรอผลวิเคราะห์ของโมเดลปัจจุบันก่อนออกแบบ'); return; }
@@ -320,6 +323,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
     : display === 'none' || display === 'design' ? 'model' : 'force';
   const chooseView = (next: Display, axis?: DisplacementAxis) => {
     setAdvancedShape(null);
+    if (next !== 'deformed') { setDeformationPlaying(false); setAnimationPhase(1); }
     closeForm('reactions');
     closeForm('lateral');
     closeForm('memberLoads');
@@ -858,7 +862,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
 
   const storyName = stories.find((s) => Math.abs(s.z - pz) < 1e-6)?.name ?? fmt(pz, 2);
   const vp = (win: 0 | 1) => (
-    <Viewport model={full} result={result} analysisShape={advancedShape?.shape} animationPhase={advancedShape?.animate ? animationPhase : 1} display={display} scale={scale} selected={selected} labelDensity={labelDensity} onSelect={onPick} view={win === 1 ? 'top' : views[win]} units={units} lateralCase={forms.includes('lateral') ? lateralCase : undefined}
+    <Viewport model={full} result={result} analysisShape={advancedShape?.shape ?? (display === 'deformed' ? result?.disp : undefined)} animationPhase={animationPhase} display={display} scale={scale} selected={selected} labelDensity={labelDensity} onSelect={onPick} view={win === 1 ? 'top' : views[win]} units={units} lateralCase={forms.includes('lateral') ? lateralCase : undefined}
       displacement={display === 'none' ? displacement : undefined} resultModel={model} slabGrid={slabGrid}
       appliedCase={forms.includes('memberLoads') && showAppliedLoads ? appliedCaseId : undefined} appliedMode={appliedMode} reactionView={forms.includes('reactions') ? reactionView : undefined} viewNonce={nonce[win]}
       onLegend={win === (show3d ? 0 : 1) ? setLegend : undefined} opts={vopts} theme={theme} ratios={ratios} designStatuses={designStatuses} colors={colors}
@@ -929,7 +933,8 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
       </div>
 
       {showResults && <ResultsDock model={model} ready={!!a} layer={layer} display={display} axis={displacement} source={resultSource}
-        resultId={rid} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} onLabelDensity={setLabelDensity} onLayer={chooseLayer} onDisplay={(value) => chooseView(value)}
+        resultId={rid} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} playing={deformationPlaying} phase={animationPhase}
+        onPlaying={setDeformationPlaying} onPhase={setAnimationPhase} onLabelDensity={setLabelDensity} onLayer={chooseLayer} onDisplay={(value) => chooseView(value)}
         onAxis={(axis) => axis === 'beam' ? chooseView('beam-deflection') : chooseView(axis ? 'none' : 'deformed', axis)}
         onSource={(source) => {
           resultMemory.current[resultSource] = rid;
@@ -1163,13 +1168,13 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
         </> : <LoadsPanel params={params} set={set} model={full} resId={rid} source={resultSource} onResult={selectResult} />}
       </FloatWin>}
       {forms.includes('groups') && <FloatWin title="กลุ่มชิ้นส่วน" onClose={() => closeForm('groups')} x={160} y={120} width={380}><GroupsPanel model={full} selected={selected} onSelect={setSelected} onSaveGroup={() => setDialog('group')} /></FloatWin>}
-      {forms.includes('analysis') && a && result && <FloatWin title="ผลวิเคราะห์" onClose={() => closeForm('analysis')} x={180} y={120} width={500}><AnalysisPanel a={a} model={model} result={result} warnings={warnings} runDim={runDim} units={units} onShape={(label, shape, animate) => { setAdvancedShape({ label, shape, animate }); setDisplay('deformed'); setDisplacement(undefined); }} /></FloatWin>}
+      {forms.includes('analysis') && a && result && <FloatWin title="ผลวิเคราะห์" onClose={() => closeForm('analysis')} x={180} y={120} width={500}><AnalysisPanel a={a} model={model} result={result} warnings={warnings} runDim={runDim} units={units} onShape={(label, shape, animate) => { setAdvancedShape({ label, shape, animate }); setDeformationPlaying(animate); setAnimationPhase(1); setDisplay('deformed'); setDisplacement(undefined); }} /></FloatWin>}
       {forms.includes('plans') && <FloatWin title="แปลนทุกชั้น (XY)" onClose={() => closeForm('plans')} x={90} y={110} width={Math.min(760, window.innerWidth - 120)}>
         <StoryPlans model={full} current={pz} onPick={(z) => { setPlanZ(z); if (!wins.plan) setWins((w) => ({ ...w, plan: true })); }} />
         <p className="dim" style={{ margin: 0, fontSize: 12.5 }}>คลิกแปลนเพื่อแสดงชั้นนั้นในหน้าต่างแปลน · คานลดระดับเป็นเส้นประสีส้ม · พื้นเป็นพื้นสีฟ้า</p>
       </FloatWin>}
       {forms.includes('checks') && a && <FloatWin title="ตรวจสอบด้วยมือ (Hand check)" onClose={() => closeForm('checks')} x={150} y={110} width={560}>
-        <CrossCheckPanel model={model} a={a} result={result} selected={selected} />
+        <CrossCheckPanel model={model} sourceModel={full} a={a} result={result} selected={selected} />
       </FloatWin>}
       {forms.includes('ai') && <FloatWin title="ผู้ช่วย AI · Gemini" onClose={() => closeForm('ai')} x={Math.max(60, window.innerWidth - 560)} y={110} width={480}>
         <AiPanel backend={backend} serverAi={serverAi} params={params} model={full} imported={!!imported} onApply={applyAi} />

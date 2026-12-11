@@ -144,3 +144,7 @@ npm test            # 115 tests
 npx wrangler dev    # http://localhost:8787 (build หน้าเว็บให้เอง)
 npm run dev         # เฉพาะหน้าเว็บ โหมดสาธิต
 ```
+
+## UCC STRUCT 0.12.0
+
+เวอร์ชันนี้เน้นใช้งานง่ายและตรวจสอบที่มาได้: building helpers/roof presets, load-path cross-check ระหว่าง tributary area กับ FEM shell, deformation animation + step control, wind/seismic torsion, below-grade helpers และ SAP-style general structures. ดูรายละเอียดและข้อจำกัดที่ `UCC_STRUCT_0.12.0_CHANGELOG.md`.

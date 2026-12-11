@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   THAI_PROVINCES, WIND_ANGLES, calculateWindCode, windEngineCaseId,
-  type CfdWindSummary, type Model, type ThaiProvince, type WindCodeId, type WindCodeInput, type WindCodeResult, type WindMethod, type WindTerrain,
+  type CfdWindSummary, type Model, type ThaiProvince, type WindCodeId, type WindCodeInput, type WindCodeResult, type WindLoadPattern, type WindMethod, type WindTerrain,
 } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 import { NumField, SelectField } from './Fields';
@@ -27,11 +27,11 @@ export default function WindCodePanel({ model, modalPeriod, cfd, onApply, onShow
   onShow: (caseId: string) => void;
   onRemove: (caseId: string) => void;
 }) {
-  const [input, setInput] = useState<WindCodeInput>({ code: 'DPT-1311-50', angle: 0, province: 'กรุงเทพมหานคร', terrain: 'B', importanceCategory: 'normal', method: 'static', basicSpeed: 45, airDensity: 1.25 });
+  const [input, setInput] = useState<WindCodeInput>({ code: 'DPT-1311-50', angle: 0, province: 'กรุงเทพมหานคร', terrain: 'B', importanceCategory: 'normal', method: 'static', loadPattern: 'A', basicSpeed: 45, airDensity: 1.25 });
   const [result, setResult] = useState<WindCodeResult | null>(null);
   const [error, setError] = useState('');
   const [section, setSection] = useState<'none' | 'horizontal' | 'vertical'>('none');
-  const caseId = windEngineCaseId(input.angle);
+  const caseId = windEngineCaseId(input.angle, input.loadPattern ?? 'A');
   const saved = model.meta?.windEngine?.[caseId];
   const active = result ?? saved?.result ?? null;
   const province = THAI_PROVINCES.find((item) => item.name === input.province);
@@ -51,6 +51,10 @@ export default function WindCodePanel({ model, modalPeriod, cfd, onApply, onShow
       <SelectField<WindCodeId> label="มาตรฐาน" value={input.code} onChange={codeChanged} options={[{ v: 'DPT-1311-50', l: 'มยผ. 1311-50 · ไทย' }, { v: 'ASCE7-22', l: 'ASCE 7-22 · ต่างประเทศ' }]} />
       <SelectField<number> label="ทิศลม (ไปทาง)" value={input.angle} onChange={(angle) => set({ angle })} options={WIND_ANGLES.map((angle) => ({ v: angle, l: `${angle}°${angle === 0 ? ' · +X' : angle === 90 ? ' · +Y' : angle === 180 ? ' · −X' : angle === 270 ? ' · −Y' : ''}` }))} />
       <SelectField<WindMethod> label="วิธี" value={input.method} onChange={methodChanged} options={methodOptions[input.code]} />
+      <SelectField<WindLoadPattern> label="กรณีแรง/แรงบิด" value={input.loadPattern ?? 'A'} onChange={(loadPattern) => set({ loadPattern })} options={[
+        { v: 'A', l: 'A/1 · 100% แกนหลัก' }, { v: 'B+', l: 'B+/2+ · 75% + torsion' }, { v: 'B-', l: 'B−/2− · 75% − torsion' },
+        { v: 'C', l: 'C/3 · 75% สองแกน' }, { v: 'D+', l: 'D+/4+ · 56.25% สองแกน + torsion' }, { v: 'D-', l: 'D−/4− · 56.25% สองแกน − torsion' },
+      ]} />
       <SelectField<WindTerrain> label={input.code === 'DPT-1311-50' ? 'ภูมิประเทศ' : 'Exposure'} value={input.terrain} onChange={(terrain) => set({ terrain })} options={(input.code === 'DPT-1311-50' ? [
         { v: 'A' as const, l: 'A · ที่โล่ง' }, { v: 'B' as const, l: 'B · เมือง/ชานเมือง' },
         ...(input.method === 'dynamic' ? [{ v: 'C' as const, l: 'C · ศูนย์กลางเมืองใหญ่ · K 0.14' }] : []),

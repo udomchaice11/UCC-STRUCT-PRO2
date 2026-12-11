@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { generateBuilding, type BuildingParams } from '@udomstr/solver';
+import { defaultBuildingTemplates, generateBuilding, type BuildingParams, type RoofPreset, type TrussPreset } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 import { Glyph } from './Brand';
 import { ListField, NumField, Seg, SelectField, STEEL_GRADES, Toggle } from './Fields';
@@ -10,12 +10,14 @@ import { SlabFields } from './SlabFields';
 import { buildingExamples } from '../lib/buildingExamples';
 import { gridNodeCount, MAX_NODES } from '../lib/modelSize';
 
-const STEPS = ['กริดและชั้น', 'วัสดุและหน้าตัด', 'ระบบพื้น', 'น้ำหนักบรรทุก', 'แรงด้านข้าง', 'ฐานรากและสรุป'];
+const STEPS = ['กริดและชั้น', 'วัสดุและหน้าตัด', 'ระบบพื้น', 'ระบบอาคารและหลังคา', 'น้ำหนักบรรทุก', 'แรงด้านข้าง', 'ฐานรากและสรุป'];
 
 export default function Wizard({ initial, onClose, onDone }: { initial: BuildingParams; onClose: () => void; onDone: (p: BuildingParams) => void }) {
   const [p, setP] = useState<BuildingParams>(initial);
   const [step, setStep] = useState(0);
   const set = <K extends keyof BuildingParams>(k: K, v: BuildingParams[K]) => setP((x) => ({ ...x, [k]: v }));
+  const tpl = { ...defaultBuildingTemplates, ...(p.templates ?? {}) };
+  const setTpl = <K extends keyof typeof tpl>(key: K, value: (typeof tpl)[K]) => set('templates', { ...tpl, [key]: value });
   const nodeCount = gridNodeCount(p);
   const model = useMemo(() => nodeCount <= MAX_NODES ? generateBuilding(p) : null, [nodeCount, p]);
   const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
@@ -59,7 +61,7 @@ export default function Wizard({ initial, onClose, onDone }: { initial: Building
                   <SelectField label="เหล็กยืน fy" value={p.fy} options={STEEL_GRADES} onChange={(v) => set('fy', v)} />
                   <SelectField label="เหล็กปลอก fys" value={p.fys} options={STEEL_GRADES} onChange={(v) => set('fys', v)} />
                 </div>
-                <p className="dim" style={{ margin: 0, fontSize: 13 }}>Ec = 4,700√f'c = {fmt(4700 * Math.sqrt(p.fc), 0)} MPa · หน่วยน้ำหนักคอนกรีต 24 kN/m³</p>
+                <p className="dim" style={{ margin: 0, fontSize: 13 }}>Ec = 4,700√f'c = {fmt(4700 * Math.sqrt(p.fc), 0)} MPa · หน่วยน้ำหนักคอนกรีต 23.5 kN/m³</p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
                   <NumField label="เสา b" unit="m" value={p.column.b} min={0.15} max={3} onChange={(v) => set('column', { ...p.column, b: v })} />
                   <NumField label="เสา h" unit="m" value={p.column.h} min={0.15} max={3} onChange={(v) => set('column', { ...p.column, h: v })} />
@@ -84,6 +86,38 @@ export default function Wizard({ initial, onClose, onDone }: { initial: Building
             )}
             {step === 3 && (
               <>
+                <Seg<RoofPreset> label="หลังคา" value={tpl.roof} onChange={(value) => setTpl('roof', value)} options={[
+                  { v: 'none', l: 'ไม่มี helper' }, { v: 'rc-deck', l: 'ดาดฟ้า คสล.' }, { v: 'steel-gable', l: 'เหล็กทรงจั่ว' }, { v: 'steel-hip', l: 'เหล็กทรงปั้นหยา' }, { v: 'steel-shed', l: 'เหล็กเพิงหมาแหงน' },
+                ]} />
+                {tpl.roof.startsWith('steel-') && <>
+                  <Seg<TrussPreset> label="โครงถัก" value={tpl.truss} onChange={(value) => setTpl('truss', value)} options={[{ v: 'pratt', l: 'Pratt' }, { v: 'howe', l: 'Howe' }, { v: 'warren', l: 'Warren' }, { v: 'fink', l: 'Fink' }]} />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
+                    <NumField label="ยกสัน/ชายสูง" unit="m" value={tpl.roofRise} min={0.5} max={10} onChange={(v) => setTpl('roofRise', v)} />
+                    <NumField label="ระยะแป" unit="m" value={tpl.purlinSpacing} min={0.3} max={4} onChange={(v) => setTpl('purlinSpacing', v)} />
+                  </div>
+                </>}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
+                  <NumField label="Solar cell SDL" unit="kN/m²" value={tpl.solarLoad} min={0} max={5} onChange={(v) => setTpl('solarLoad', v)} />
+                  <NumField label="ผนัง dummy/parapet" unit="kN/m" value={tpl.parapetLoad} min={0} max={30} onChange={(v) => setTpl('parapetLoad', v)} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 8 }}>
+                  <Toggle label="Shear walls คู่" checked={tpl.shearWalls} onChange={(v) => setTpl('shearWalls', v)} />
+                  <Toggle label="Lift core 4 ด้าน" checked={tpl.liftCore} onChange={(v) => setTpl('liftCore', v)} />
+                  <Toggle label="บันได 2 ช่วง" checked={tpl.stair} onChange={(v) => setTpl('stair', v)} />
+                  <Toggle label="ห้องเครื่องลิฟต์" checked={tpl.liftMachineRoom} onChange={(v) => setTpl('liftMachineRoom', v)} />
+                  <Toggle label="เสาเหล็กผสม คสล." checked={tpl.mixedSteelColumns} onChange={(v) => setTpl('mixedSteelColumns', v)} />
+                  <Toggle label="Joint ต่ออาคารเดิม" checked={tpl.buildingJoint} onChange={(v) => setTpl('buildingJoint', v)} />
+                  <Toggle label="Lift pit" checked={tpl.liftPit} onChange={(v) => setTpl('liftPit', v)} />
+                  <Toggle label="ถังน้ำใต้ดิน" checked={tpl.undergroundWaterTank} onChange={(v) => setTpl('undergroundWaterTank', v)} />
+                  <Toggle label="กำแพงกันดิน" checked={tpl.retainingWall} onChange={(v) => setTpl('retainingWall', v)} />
+                  <Toggle label="ฐานรากเสาเข็มตั้งต้น" checked={tpl.pileFoundation} onChange={(v) => setTpl('pileFoundation', v)} />
+                </div>
+                <NumField label="ถังน้ำบนดาดฟ้า" unit="m³ (0 = ไม่มี)" value={tpl.rooftopWaterTankM3} min={0} max={500} onChange={(v) => setTpl('rooftopWaterTankM3', v)} />
+                <p className="dim" style={{ margin: 0, fontSize: 13 }}>Helper ทุกชิ้นบันทึกที่มาใน Model Features; ค่าตั้งต้นเป็นเพียงจุดเริ่ม ต้องยืนยันตำแหน่ง หน้าตัด จุดต่อ แรงดิน/น้ำ และข้อมูลผู้ผลิต</p>
+              </>
+            )}
+            {step === 4 && (
+              <>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 10 }}>
                   <NumField label="SDL (ผิว ฝ้า งานระบบ)" unit="kN/m²" value={p.sdl} min={0} max={50} onChange={(v) => set('sdl', v)} />
                   <NumField label="LL พื้น" unit="kN/m²" value={p.ll} min={0} max={50} onChange={(v) => set('ll', v)} />
@@ -96,13 +130,13 @@ export default function Wizard({ initial, onClose, onDone }: { initial: Building
                 <p className="dim" style={{ margin: 0, fontSize: 13 }}>ความสูงผนัง = ความสูงชั้น − ความลึกคาน วางบนคานของชั้นล่าง ค่า LL ให้ตรวจกับกฎกระทรวง พ.ศ. 2566 ตามประเภทการใช้อาคาร</p>
               </>
             )}
-            {step === 4 && (
+            {step === 5 && (
               <>
                 <LateralFields p={p} set={set} model={model ?? undefined} />
                 <Toggle label="พื้นเป็น rigid diaphragm (แนะนำสำหรับพื้น คสล.)" checked={p.diaphragm} onChange={(v) => set('diaphragm', v)} />
               </>
             )}
-            {step === 5 && model && (
+            {step === 6 && model && (
               <>
                 <NumField label="แรงแบกทานดินที่ยอมให้ qa" unit="kN/m²" value={p.qa} min={20} max={2000} onChange={(v) => set('qa', v)} />
                 <table className="table">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { equilibriumChecks, memberHandCheck, tributaryChecks, type AnalysisResult, type CheckRow, type LoadResult, type Model } from '@udomstr/solver';
+import { equilibriumChecks, memberHandCheck, slabLoadPathChecks, tributaryChecks, type AnalysisResult, type CheckRow, type LoadResult, type Model } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 
 function Rows({ rows, max = 60 }: { rows: CheckRow[]; max?: number }) {
@@ -22,22 +22,37 @@ function Rows({ rows, max = 60 }: { rows: CheckRow[]; max?: number }) {
 }
 
 /** Hand-calculation checks of the stiffness-method results. */
-export default function CrossCheckPanel({ model, a, result, selected }: { model: Model; a: AnalysisResult; result: LoadResult | null; selected: string[] }) {
-  const [tab, setTab] = useState<'eq' | 'trib' | 'member' | 'about'>('eq');
+export default function CrossCheckPanel({ model, sourceModel = model, a, result, selected }: { model: Model; sourceModel?: Model; a: AnalysisResult; result: LoadResult | null; selected: string[] }) {
+  const [tab, setTab] = useState<'eq' | 'path' | 'trib' | 'member' | 'about'>('eq');
   const eq = useMemo(() => equilibriumChecks(model, a), [model, a]);
   const trib = useMemo(() => tributaryChecks(model, a), [model, a]);
+  const path = useMemo(() => slabLoadPathChecks(sourceModel, model, result?.id ?? 'DL'), [sourceModel, model, result?.id]);
   const mem = useMemo(() => (selected.length === 1 && result ? (() => { try { return memberHandCheck(model, result, selected[0]); } catch { return null; } })() : null), [model, result, selected]);
   const eqOk = eq.every((r) => r.ok);
   return (
     <>
       <div className="seg" role="tablist" aria-label="ประเภทการตรวจ">
-        {([['eq', 'สมดุลแรง'], ['trib', 'แรงในเสา'], ['member', 'ชิ้นที่เลือก'], ['about', 'FEM กับมือ']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([['eq', 'สมดุลแรง'], ['path', 'Load path พื้น'], ['trib', 'แรงในเสา'], ['member', 'ชิ้นที่เลือก'], ['about', 'FEM กับมือ']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'eq' && (
         <>
           <p className="mute" style={{ margin: 0, fontSize: 13 }}>{eqOk ? 'ผลรวมแรงกระทำเท่ากับแรงปฏิกิริยาทุก load case (ต่างไม่เกิน 0.1%)' : 'มีบาง load case ที่แรงไม่สมดุล ตรวจจุดรองรับและการต่อชิ้นส่วน'}</p>
           <Rows rows={eq} />
         </>
+      )}
+      {tab === 'path' && (
+        path.length ? <>
+          <p className="mute" style={{ margin: 0, fontSize: 13 }}>เทียบแรงรวมจาก tributary-area line loads กับ FEM shell surface loads ของ {result?.id ?? 'DL'} · คลิกแถว/วางเมาส์เพื่ออ่านเส้นทางจากพื้นถึงคาน/โหนด</p>
+          <table className="table">
+            <thead><tr><th>แผง / ชั้น</th><th className="r">A</th><th className="r">q</th><th className="r">Trib.</th><th className="r">FEM</th><th className="r">ต่าง</th></tr></thead>
+            <tbody>{path.slice(0, 120).map((row) => <tr key={`${row.panel}-${row.caseId}`} title={row.trace.join('\n')}>
+              <td><span className="num">{row.panel}</span><br /><span className="dim">{row.story} · → {row.receivers.slice(0, 3).join(', ')}{row.receivers.length > 3 ? '…' : ''}</span></td>
+              <td className="r num">{fmt(row.area, 2)}</td><td className="r num">{fmt(row.areaLoad, 3)}</td><td className="r num">{fmt(row.tributaryForce, 2)}</td><td className="r num">{fmt(row.femForce, 2)}</td>
+              <td className="r"><span className={`chip ${row.ok ? 'ok' : 'warn'}`}>{fmt(row.differencePercent, 2)}%</span></td>
+            </tr>)}</tbody>
+          </table>
+          <p className="dim" style={{ margin: 0, fontSize: 12.5 }}>แรงรวมควรตรงกัน; การกระจายลงคาน เสา หรือกำแพงอาจต่างกันตาม stiffness. คอลัมน์ FEM ใช้ shell load ที่สร้างจากแผงเดียวกัน ไม่ใช่ค่าเดาจาก reaction.</p>
+        </> : <p className="dim" style={{ margin: 0 }}>ไม่มีคู่ข้อมูล tributary/FEM สำหรับ load case นี้</p>
       )}
       {tab === 'trib' && (
         trib.length ? (

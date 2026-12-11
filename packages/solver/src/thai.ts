@@ -99,17 +99,36 @@ const interp = (xs: number[], ys: number[], x: number) => {
   return ys[ys.length - 1];
 };
 
+/** DPT 1301/1302-61 rev.1 Table 2.3-1. `categories` preserves the table's permitted SDC rows. */
 export const SEISMIC_SYSTEMS = {
-  'rc-omf': { label: 'โครงต้านแรงดัด คสล. ธรรมดา (OMF)', R: 3, Omega0: 3, Cd: 2.5, Ct: 0.02 },
-  'rc-imf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวปานกลาง (IMF)', R: 5, Omega0: 3, Cd: 4.5, Ct: 0.02 },
-  'rc-smf': { label: 'โครงต้านแรงดัด คสล. ความเหนียวพิเศษ (SMF)', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.02 },
-  'steel-omf': { label: 'โครงต้านแรงดัดเหล็ก ธรรมดา', R: 3.5, Omega0: 3, Cd: 3, Ct: 0.03 },
-  'steel-imf': { label: 'โครงต้านแรงดัดเหล็ก ความเหนียวปานกลาง', R: 4.5, Omega0: 3, Cd: 4, Ct: 0.03 },
-  'steel-smf': { label: 'โครงต้านแรงดัดเหล็ก ความเหนียวพิเศษ', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.03 },
-  'rc-special-wall': { label: 'กำแพงรับแรงเฉือน คสล. รายละเอียดพิเศษ', R: 5, Omega0: 2.5, Cd: 5, Ct: 0.02 },
-  'rc-ordinary-wall': { label: 'กำแพงรับแรงเฉือน คสล. ธรรมดา', R: 4, Omega0: 2.5, Cd: 4, Ct: 0.02 },
-  'steel-special-cbf': { label: 'โครงแกงแนงเหล็กตรงศูนย์แบบพิเศษ', R: 6, Omega0: 2, Cd: 5, Ct: 0.03 },
-  'steel-ebf': { label: 'โครงแกงแนงเหล็กเยื้องศูนย์', R: 8, Omega0: 2, Cd: 4, Ct: 0.03 },
+  'bearing-rc-ordinary-wall': { label: 'Bearing wall · กำแพง คสล. ธรรมดา', R: 4, Omega0: 2.5, Cd: 4, Ct: 0.02, categories: ['ข', 'ค'] },
+  'bearing-rc-special-wall': { label: 'Bearing wall · กำแพง คสล. พิเศษ', R: 5, Omega0: 2.5, Cd: 5, Ct: 0.02, categories: ['ข', 'ค', 'ง'] },
+  'bearing-precast-ordinary-wall': { label: 'Bearing wall · precast ธรรมดา', R: 3, Omega0: 2.5, Cd: 3, Ct: 0.02, categories: ['ข'] },
+  'bearing-precast-intermediate-wall': { label: 'Bearing wall · precast เหนียวปานกลาง', R: 4, Omega0: 2.5, Cd: 4, Ct: 0.02, categories: ['ข', 'ค'] },
+  'steel-ebf': { label: 'Building frame · EBF จุดต่อรับโมเมนต์', R: 8, Omega0: 2, Cd: 4, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'steel-ebf-nonmoment': { label: 'Building frame · EBF จุดต่อรับแรงเฉือน', R: 7, Omega0: 2, Cd: 4, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'steel-special-cbf': { label: 'Building frame · CBF เหล็กพิเศษ', R: 6, Omega0: 2, Cd: 5, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'steel-ordinary-cbf': { label: 'Building frame · CBF เหล็กธรรมดา', R: 3.5, Omega0: 2, Cd: 3.5, Ct: 0.03, categories: ['ข', 'ค'] },
+  'rc-special-wall': { label: 'Building frame · กำแพง คสล. พิเศษ', R: 6, Omega0: 2.5, Cd: 5, Ct: 0.02, categories: ['ข', 'ค', 'ง'] },
+  'rc-ordinary-wall': { label: 'Building frame · กำแพง คสล. ธรรมดา', R: 5, Omega0: 2.5, Cd: 4.5, Ct: 0.02, categories: ['ข', 'ค'] },
+  'precast-ordinary-wall': { label: 'Building frame · precast wall ธรรมดา', R: 4, Omega0: 2.5, Cd: 4, Ct: 0.02, categories: ['ข'] },
+  'precast-intermediate-wall': { label: 'Building frame · precast wall เหนียวปานกลาง', R: 5, Omega0: 2.5, Cd: 4.5, Ct: 0.02, categories: ['ข', 'ค'] },
+  'steel-smf': { label: 'Moment frame · เหล็กพิเศษ', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'steel-special-truss-mf': { label: 'Moment frame · โครงถักรับโมเมนต์พิเศษ', R: 7, Omega0: 3, Cd: 5.5, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'steel-imf': { label: 'Moment frame · เหล็กเหนียวปานกลาง', R: 4.5, Omega0: 3, Cd: 4, Ct: 0.03, categories: ['ข', 'ค'] },
+  'steel-omf': { label: 'Moment frame · เหล็กธรรมดา', R: 3.5, Omega0: 3, Cd: 3, Ct: 0.03, categories: ['ข', 'ค'] },
+  'rc-smf': { label: 'Moment frame · คสล. พิเศษ', R: 8, Omega0: 3, Cd: 5.5, Ct: 0.02, categories: ['ข', 'ค', 'ง'] },
+  'rc-imf': { label: 'Moment frame · คสล. เหนียวปานกลาง', R: 5, Omega0: 3, Cd: 4.5, Ct: 0.02, categories: ['ข', 'ค'] },
+  'rc-omf': { label: 'Moment frame · คสล. ธรรมดา', R: 3, Omega0: 3, Cd: 2.5, Ct: 0.02, categories: ['ข'] },
+  'dual-ductile-special-cbf': { label: 'Dual ductile frame + special steel CBF', R: 7, Omega0: 2.5, Cd: 5.5, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'dual-ductile-ebf': { label: 'Dual ductile frame + steel EBF', R: 8, Omega0: 2.5, Cd: 4, Ct: 0.03, categories: ['ข', 'ค', 'ง'] },
+  'dual-ductile-special-wall': { label: 'Dual ductile frame + กำแพง คสล. พิเศษ', R: 7, Omega0: 2.5, Cd: 5.5, Ct: 0.02, categories: ['ข', 'ค', 'ง'] },
+  'dual-ductile-ordinary-wall': { label: 'Dual ductile frame + กำแพง คสล. ธรรมดา', R: 6, Omega0: 2.5, Cd: 5, Ct: 0.02, categories: ['ข', 'ค'] },
+  'dual-intermediate-special-cbf': { label: 'Dual intermediate frame + special steel CBF', R: 6, Omega0: 2.5, Cd: 5, Ct: 0.03, categories: ['ข', 'ค'] },
+  'dual-intermediate-special-wall': { label: 'Dual intermediate frame + กำแพง คสล. พิเศษ', R: 6.5, Omega0: 2.5, Cd: 5, Ct: 0.02, categories: ['ข', 'ค', 'ง'] },
+  'dual-intermediate-ordinary-wall': { label: 'Dual intermediate frame + กำแพง คสล. ธรรมดา', R: 5.5, Omega0: 2.5, Cd: 4.5, Ct: 0.02, categories: ['ข', 'ค'] },
+  'wall-frame-interactive': { label: 'Shear wall-frame interactive system', R: 4.5, Omega0: 2.5, Cd: 4, Ct: 0.02, categories: ['ข'] },
+  'steel-not-detailed': { label: 'ระบบเหล็กไม่ให้รายละเอียดรับแผ่นดินไหว', R: 3, Omega0: 3, Cd: 3, Ct: 0.03, categories: ['ข', 'ค'] },
 } as const;
 export type SeismicSystem = keyof typeof SEISMIC_SYSTEMS;
 export type BangkokBasinZone = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;

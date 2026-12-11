@@ -13,6 +13,8 @@ export * from './types';
 export { analyze, combine, ModelError } from './analyze';
 export { memberStations, memberExtreme, memberStress, type Stations, type ForceKey } from './diagram';
 export { generateBuilding, defaultBuilding, emptyBuilding, normalizeParams, rectSection, sectionName, type BuildingParams, type SlabType } from './generate';
+export { applyBuildingTemplates, defaultBuildingTemplates, type BuildingTemplateOptions, type RoofPreset, type TrussPreset } from './buildingTemplates';
+export { generateGeneralStructure, defaultGeneralStructure, type GeneralStructureInput, type GeneralStructurePreset } from './generalStructures';
 export { applyOps, autoGroups, floorModel, splitMember, memberLength, stairLoads, type Op, type ReleaseDof } from './ops';
 export {
   designAll, designBeam, designColumn, designSlab, designFooting, flexureAs, phiMn, interaction, mCapacity, chooseBars, beta1, CONCRETE_DESIGN_CODES,
@@ -43,7 +45,7 @@ export {
   applyFoundationSprings, designPileFoundationAtNode, foundationReaction, iteratePileFoundationDesign,
   type FoundationDesignAtNode, type FoundationIterationOptions, type FoundationIterationResult,
 } from './foundationIteration';
-export { crossCheck, equilibriumChecks, memberHandCheck, tributaryChecks, appliedTotals, type CheckRow } from './crosscheck';
+export { crossCheck, equilibriumChecks, memberHandCheck, tributaryChecks, slabLoadPathChecks, appliedTotals, type CheckRow, type SlabLoadPathRow } from './crosscheck';
 export { prepareShell, recoverShell, shellElementMatrix, shellEquivalentLoad } from './shell';
 export { autoMeshSlabs, designStrips, designStripForces, type ShellMeshOptions, type DesignStrip } from './shellMesh';
 export { checkPunchingShear, type PunchingShearInput, type PunchingShearResult } from './punchingShear';

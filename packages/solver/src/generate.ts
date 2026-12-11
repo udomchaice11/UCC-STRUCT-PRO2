@@ -3,6 +3,7 @@ import type { SeismicRegulationInput } from './seismicRegulation';
 import { simplifiedWindCheck, STRUCTURAL_MATERIAL_UNIT_WEIGHTS } from './thaiStructuralRegulation';
 import { seismicLoadCombinations } from './seismicDesignRegulation';
 import type { ConcreteDesignCode } from './design';
+import { applyBuildingTemplates, defaultBuildingTemplates, type BuildingTemplateOptions } from './buildingTemplates';
 import type { Combo, Diaphragm, LoadCase, MemberDef, MemberLoad, Model, NodalLoad, NodeDef, Section, SlabPanel, SupportDef } from './types';
 
 export type SlabType = 'two-way' | 'one-way-x' | 'one-way-y' | 'plank' | 'post-tensioned';
@@ -29,8 +30,10 @@ export interface BuildingParams {
   sdl: number;
   ll: number;
   roofLl: number;
-  /** Optional gable frame geometry above the top floor, meters. */
+  /** Legacy optional gable frame geometry above the top floor, meters. */
   gableRise?: number;
+  /** Easy-model helper templates; every generated object is recorded in model.meta.features. */
+  templates?: BuildingTemplateOptions;
   wall: { load: number; where: 'perimeter' | 'all' | 'none' };
   /**
     * facade / diaphragm: user pressures px, py. ministerial: minimum pressures of the Ministerial Announcement B.E. 2567 clause 22.
@@ -74,6 +77,7 @@ export const defaultBuilding: BuildingParams = {
   sdl: 1.5,
   ll: 2.5,
   roofLl: 1.0,
+  templates: { ...defaultBuildingTemplates },
   wall: { load: 1.8, where: 'perimeter' },
   wind: { method: 'diaphragm', px: 0.8, py: 0.8, terrain: 'urban', publicLarge: false, zone: '1', exposure: 'B', Iw: 1 },
   seismic: { cs: 0.05, k: 1, method: 'cs', Ss: 0.3, S1: 0.1, site: 'D', Ie: 1, system: 'rc-imf' },
@@ -101,6 +105,7 @@ export function normalizeParams(p: Partial<BuildingParams> & Record<string, unkn
     beam: { ...d.beam, ...(p.beam ?? {}) },
     slab: legacySlab !== undefined ? { ...d.slab, t: legacySlab } : { ...d.slab, ...(p.slab ?? {}) },
     cantilever: { ...d.cantilever, ...(p.cantilever ?? {}) },
+    templates: { ...defaultBuildingTemplates, ...(p.templates ?? {}) },
     wall: { ...d.wall, ...(p.wall ?? {}) },
     wind: legacyLat !== undefined ? { ...d.wind, px: legacyLat, py: 0 } : { ...d.wind, ...(p.wind ?? {}) },
     seismic: { ...d.seismic, ...(p.seismic ?? {}) },
@@ -255,9 +260,18 @@ export function generateBuilding(raw: BuildingParams): Model {
   const Cs = seis?.Cs ?? seismic.cs;
   const kExp = seis ? seis.k : p.seismic.k;
   const hasSeis = Cs > 0;
+  const hasAccidentalTorsion = hasSeis && p.diaphragm && p.seismic.method === 'thai';
   const cases = gravityCases();
   if (hasWind) cases.push({ id: 'WX', name: 'แรงลมทิศ X (WX)', kind: 'wind' }, { id: 'WY', name: 'แรงลมทิศ Y (WY)', kind: 'wind' });
-  if (hasSeis) cases.push({ id: 'EX', name: 'แรงแผ่นดินไหวทิศ X (EX)', kind: 'seismic' }, { id: 'EY', name: 'แรงแผ่นดินไหวทิศ Y (EY)', kind: 'seismic' });
+  if (hasSeis) {
+    cases.push({ id: 'EX', name: 'แรงแผ่นดินไหวทิศ X · ไม่รวม torsion (EX)', kind: 'seismic' }, { id: 'EY', name: 'แรงแผ่นดินไหวทิศ Y · ไม่รวม torsion (EY)', kind: 'seismic' });
+    if (hasAccidentalTorsion) cases.push(
+      { id: 'EX+T', name: 'EX + accidental torsion +5% (Ax=1)', kind: 'seismic' },
+      { id: 'EX-T', name: 'EX + accidental torsion −5% (Ax=1)', kind: 'seismic' },
+      { id: 'EY+T', name: 'EY + accidental torsion +5% (Ax=1)', kind: 'seismic' },
+      { id: 'EY-T', name: 'EY + accidental torsion −5% (Ax=1)', kind: 'seismic' },
+    );
+  }
 
   const memberLoads: MemberLoad[] = [];
   const slabs: SlabPanel[] = [];
@@ -382,6 +396,13 @@ export function generateBuilding(raw: BuildingParams): Model {
       for (const n of ln) {
         nodalLoads.push({ case: 'EX', node: n, generatedSeismic: true, F: [Fk / ln.length, 0, 0, 0, 0, 0] });
         nodalLoads.push({ case: 'EY', node: n, generatedSeismic: true, F: [0, Fk / ln.length, 0, 0, 0, 0] });
+        if (hasAccidentalTorsion) {
+          const mx = Fk * 0.05 * Ly, my = Fk * 0.05 * Lx;
+          nodalLoads.push({ case: 'EX+T', node: n, generatedSeismic: true, F: [Fk / ln.length, 0, 0, 0, 0, mx / ln.length] });
+          nodalLoads.push({ case: 'EX-T', node: n, generatedSeismic: true, F: [Fk / ln.length, 0, 0, 0, 0, -mx / ln.length] });
+          nodalLoads.push({ case: 'EY+T', node: n, generatedSeismic: true, F: [0, Fk / ln.length, 0, 0, 0, my / ln.length] });
+          nodalLoads.push({ case: 'EY-T', node: n, generatedSeismic: true, F: [0, Fk / ln.length, 0, 0, 0, -my / ln.length] });
+        }
       }
     }
   }
@@ -389,7 +410,8 @@ export function generateBuilding(raw: BuildingParams): Model {
   const diaphragms: Diaphragm[] = [];
   if (p.diaphragm) for (let k = 1; k <= nStory; k++) diaphragms.push({ id: `D-${storyName(k)}`, nodes: levelNodes(k) });
 
-  const lat = [...(hasWind ? ['WX', 'WY'] : []), ...(hasSeis ? ['EX', 'EY'] : [])];
+  const seismicDesignCases = hasSeis ? (hasAccidentalTorsion ? ['EX+T', 'EX-T', 'EY+T', 'EY-T'] : ['EX', 'EY']) : [];
+  const lat = [...(hasWind ? ['WX', 'WY'] : []), ...seismicDesignCases];
   const combos = buildingCombos(p.combos, lat, p.seismic.system ?? 'rc-imf');
 
   const rise = p.gableRise ?? 0;
@@ -421,7 +443,7 @@ export function generateBuilding(raw: BuildingParams): Model {
     }
   }
 
-  return {
+  const generated: Model = {
     version: 1,
     name: p.name,
     units: 'kN-m',
@@ -464,7 +486,8 @@ export function generateBuilding(raw: BuildingParams): Model {
               : seismic.sds != null || seismic.sd1 != null ? { spectralOverride: true }
               : { Ss: seismic.Ss ?? 0.3, S1: seismic.S1 ?? 0.1, site: seismic.site ?? 'D', Fa: seis.Fa, Fv: seis.Fv }),
           } : {}),
-          levels: zs.slice(1).map((z, k) => ({ story: storyName(k + 1), z, W: levelW[k + 1], F: storyF[k + 1] ?? 0 })),
+          levels: zs.slice(1).map((z, k) => ({ story: storyName(k + 1), z, W: levelW[k + 1], F: storyF[k + 1] ?? 0,
+            byCase: Object.fromEntries((hasAccidentalTorsion ? ['EX+T', 'EX-T', 'EY+T', 'EY-T'] : ['EX', 'EY']).map((id) => [id, storyF[k + 1] ?? 0])) })), 
         } : undefined,
         seismicInputError: seis?.tableOutOfRange ? `คาบ T = ${seis.T.toFixed(2)} วินาที อยู่นอกช่วง 0.01–6 วินาทีของตารางแอ่งกรุงเทพฯ ให้ตรวจสเปกตรัมและวิธีวิเคราะห์ของโครงการ` : undefined,
         combos: p.combos ?? 'aci',
@@ -476,5 +499,6 @@ export function generateBuilding(raw: BuildingParams): Model {
       ].join(' · '),
     },
   };
+  return applyBuildingTemplates(generated, p.templates);
 }
 
