@@ -43,7 +43,7 @@ export function ModelPanel({ params, set, model, ops, removeOp, focusZ, setFocus
           ))}
         </div>
       </div>
-      <p className="dim" style={{ fontSize: 12.5, margin: 0 }}>{model.nodes.length} node · {model.members.length} ชิ้นส่วน · {model.meta?.slabs?.length ?? 0} แผงพื้น · ฐานยึดแน่น</p>
+      <p className="dim" style={{ fontSize: 12.5, margin: 0 }}>{model.nodes.length} node · {model.members.length} ชิ้นส่วน · {model.meta?.slabs?.length ?? 0} แผงพื้น · {model.springs?.some((spring) => spring.kind === 'pile-group') ? 'ฐาน pile-group spring' : 'ฐานยึดแน่น'}</p>
       <div>
         <H3>ประวัติการแก้ไขโมเดล ({ops.length})</H3>
         {ops.length === 0 && <p className="dim" style={{ fontSize: 13, margin: 0 }}>ยังไม่มี · เลือกชิ้นส่วนแล้วใช้แถบ "แก้ไข" ด้านบน</p>}
@@ -261,7 +261,8 @@ export function DesignPanel({ ds, names, onPick, onReport }: {
     column: ds.columns.map((column) => ({ ...column, title: memberNames.get(column.id) ?? column.id, members: [column.id],
       detail: `${column.b} × ${column.h} mm · ${column.bars.label} · ${column.tie} @ ${column.s} mm · ${column.governing}` })),
     slab: ds.slabs.map((slab) => ({ ...slab, title: slab.id, ratio: slab.oneWayShear && slab.oneWayShear.Vu / slab.oneWayShear.phiVc,
-      detail: `หนา ${fmt(slab.t * 1000, 0)} mm · ${slab.loadCombo ?? ''} ${fmt(slab.wu)} kN/m² · ${slab.short.bars}${slab.oneWayShear ? ` · Vu/φVc ${fmt(slab.oneWayShear.Vu, 1)}/${fmt(slab.oneWayShear.phiVc, 1)} kN/m` : ''}` })),
+      detail: slab.pt ? `PT ${slab.pt.strips.length} strips · balance ${fmt(slab.pt.balancedLoad.total)} kN/m² (${fmt(slab.pt.balancedLoad.deadLoadPercent)}% DL) · long-term deflection ${fmt(slab.pt.deflection.longTerm * 1000)} / ${fmt(slab.pt.deflection.limit * 1000)} mm`
+        : `หนา ${fmt(slab.t * 1000, 0)} mm · ${slab.loadCombo ?? ''} ${fmt(slab.wu)} kN/m² · ${slab.short.bars}${slab.oneWayShear ? ` · Vu/φVc ${fmt(slab.oneWayShear.Vu, 1)}/${fmt(slab.oneWayShear.phiVc, 1)} kN/m` : ''}` })),
     footing: ds.footings.map((footing) => ({ ...footing, id: footing.node, title: footing.node,
       detail: `${fmt(footing.B)} × ${fmt(footing.B)} m · หนา ${fmt(footing.h)} m · ${footing.bars}` })),
     marks: ds.groups.flatMap((group) => {

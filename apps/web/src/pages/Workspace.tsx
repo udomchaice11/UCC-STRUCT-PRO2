@@ -1067,7 +1067,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
           onTarget={setLoadTarget} onMode={(kind) => showMemberLoads(kind)} onCase={setAppliedCase} onShow={setShowAppliedLoads} onApply={addOp} />
       </FloatWin>}
       {forms.includes('foundations') && <FloatWin title="ฐานรากและกลุ่มเสาเข็ม" onClose={() => closeForm('foundations')} x={60} y={109} width={530}>
-        <ModelFoundations model={full} preferredNode={selNodes[0]} result={runDim === '3D' ? result : null}
+        <ModelFoundations model={full} preferredNode={selNodes[0]} result={runDim === '3D' ? result : null} analysis={runDim === '3D' ? a : null}
           onApply={(node, value) => addOp({ op: 'foundation', node, value })} />
       </FloatWin>}
       {forms.includes('analysisSetup') && <FloatWin title="Analysis Setup · Phase 1" onClose={() => closeForm('analysisSetup')} x={95} y={108} width={500}

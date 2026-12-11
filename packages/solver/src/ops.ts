@@ -3,6 +3,7 @@ import { rectSection, sectionName } from './generate';
 import { applyPtFrameLoads } from './ptLoads';
 import { validPtProfile } from './ptProfile';
 import { applyMassSource } from './massSource';
+import { applyFoundationSprings } from './foundationIteration';
 import { panelEdgeLoads } from './slabs';
 import { cfdWindCaseId, cfdWindLoads, type CfdWindDirection, type CfdWindSummary } from './windCfd';
 import type { Combo, Fix6, FoundationAssignment, Group, LoadCase, Material, MemberDef, MemberLoad, Model, NodeDef, PtSlabLayout, Section, SlabPanel } from './types';
@@ -633,7 +634,7 @@ export function applyOps(base: Model, ops: Op[]): { model: Model; warnings: stri
   const ptErrors = applyPtFrameLoads(m);
   if (m.meta) m.meta = { ...m.meta, ptErrors: ptErrors.length ? ptErrors : undefined };
   warnings.push(...ptErrors);
-  return { model: m, warnings };
+  return { model: applyFoundationSprings(m), warnings };
 }
 
 /** Automatic groups by type, direction, story and section. */

@@ -1,4 +1,4 @@
-import { PT_CASE } from './ptLoads';
+import { PT_FINAL_CASE, PT_LEGACY_CASE, PT_TRANSFER_CASE, ptTendonForces } from './ptLosses';
 import { slabLoadForCase } from './slabs';
 import type { LoadResult, Model, NodalLoad, ShellElementDef, ShellLoad, SlabPanel } from './types';
 
@@ -37,9 +37,10 @@ function addPtShellLoads(model: Model, panel: SlabPanel, xs: number[], ys: numbe
   const layout = panel.pt;
   if (!layout || (!layout.applyShellLoads && !layout.applyFrameLoads)) return [];
   const errors: string[] = [];
-  if (!model.cases.some((c) => c.id === PT_CASE)) model.cases.push({ id: PT_CASE, name: 'แรงสมมูลจากลวด PT · Shell', kind: 'other' });
+  for (const [id, name] of [[PT_TRANSFER_CASE, 'PT Transfer · หลัง friction/anchor set'], [PT_FINAL_CASE, 'PT Final · หลัง long-term loss'], [PT_LEGACY_CASE, 'PT · alias ของ PT-Final']] as const)
+    if (!model.cases.some((c) => c.id === id)) model.cases.push({ id, name, kind: 'other' });
   const loads: NodalLoad[] = [];
-  const add = (axisX: boolean, station: number, Faxis: number, Fz: number, eccentricity: number, banded: boolean) => {
+  const add = (caseId: string, axisX: boolean, station: number, Faxis: number, Fz: number, eccentricity: number, banded: boolean) => {
     const along = axisX ? xs : ys, across = axisX ? ys : xs;
     const target = (axisX ? panel.x0 : panel.y0) + station * ((axisX ? panel.x1 - panel.x0 : panel.y1 - panel.y0));
     let hi = along.findIndex((v) => v >= target - 1e-10); if (hi < 0) hi = along.length - 1;
@@ -54,23 +55,27 @@ function addPtShellLoads(model: Model, panel: SlabPanel, xs: number[], ys: numbe
       const F: [number, number, number, number, number, number] = [0, 0, Fz * w, 0, 0, 0];
       F[axisX ? 0 : 1] = Faxis * w;
       F[axisX ? 4 : 3] = (axisX ? -1 : 1) * eccentricity * Faxis * w;
-      loads.push({ case: PT_CASE, node: id, F, ptPanel: panel.id });
+      loads.push({ case: caseId, node: id, F, ...(caseId === PT_LEGACY_CASE ? { ptPanel: panel.id } : { ptStage: panel.id }) });
     }
   };
   ([['x', layout.x], ['y', layout.y]] as const).forEach(([axis, tendon]) => {
     if (!tendon.tendons) return;
     const pts = tendon.profile;
-    if (!pts || pts.length < 2 || tendon.force <= 0) { errors.push(`${panel.id}: PT ${axis.toUpperCase()} profile ไม่ครบ`); return; }
+    const detailed = tendon.strandsPerTendon != null || tendon.jackingRatio != null || !!tendon.losses;
+    if (!pts || pts.length < 2 || (!detailed && tendon.force <= 0)) { errors.push(`${panel.id}: PT ${axis.toUpperCase()} profile ไม่ครบ`); return; }
     const L = axis === 'x' ? panel.x1 - panel.x0 : panel.y1 - panel.y0;
     const dirs = pts.slice(1).map((p, i) => {
       const a = pts[i], dx = (p.station - a.station) * L, dz = p.height - a.height, l = Math.hypot(dx, dz);
       return [dx / l, dz / l] as const;
     });
-    const P = tendon.tendons * tendon.force;
-    for (let i = 0; i < pts.length; i++) {
-      const fx = P * (i === 0 ? dirs[0][0] : i === pts.length - 1 ? -dirs.at(-1)![0] : dirs[i][0] - dirs[i - 1][0]);
-      const fz = P * (i === 0 ? dirs[0][1] : i === pts.length - 1 ? -dirs.at(-1)![1] : dirs[i][1] - dirs[i - 1][1]);
-      add(axis === 'x', pts[i].station, fx, fz, pts[i].height - panel.thickness / 2, tendon.layout === 'banded');
+    const force = ptTendonForces(tendon, pts, L);
+    for (const [caseId, stage] of [[PT_TRANSFER_CASE, 'transfer'], [PT_FINAL_CASE, 'final'], [PT_LEGACY_CASE, 'final']] as const) {
+      for (let i = 0; i < pts.length; i++) {
+        const P = force.points[i][stage] * tendon.tendons;
+        const fx = P * (i === 0 ? dirs[0][0] : i === pts.length - 1 ? -dirs.at(-1)![0] : dirs[i][0] - dirs[i - 1][0]);
+        const fz = P * (i === 0 ? dirs[0][1] : i === pts.length - 1 ? -dirs.at(-1)![1] : dirs[i][1] - dirs[i - 1][1]);
+        add(caseId, axis === 'x', pts[i].station, fx, fz, pts[i].height - panel.thickness / 2, tendon.layout === 'banded');
+      }
     }
   });
   model.nodalLoads.push(...loads);
@@ -87,7 +92,7 @@ export function autoMeshSlabs(source: Model, options: ShellMeshOptions = {}): { 
   model.shells = model.shells.filter((s) => !s.sourcePanel || !old.has(s.sourcePanel));
   model.shellLoads = model.shellLoads.filter((s) => !s.src || !old.has(s.src));
   model.memberLoads = model.memberLoads.filter((l) => !l.src || !old.has(l.src));
-  model.nodalLoads = model.nodalLoads.filter((l) => !l.ptPanel || !old.has(l.ptPanel));
+  model.nodalLoads = model.nodalLoads.filter((l) => (!l.ptPanel || !old.has(l.ptPanel)) && (!l.ptStage || !old.has(l.ptStage)));
   const material = options.material ?? model.materials.find((m) => m.fc != null)?.id ?? model.materials[0]?.id;
   if (!material) return { model, warnings: ['ไม่พบวัสดุสำหรับ shell'] };
   const nodes = new Map(model.nodes.map((n) => [key(n.x, n.y, n.z), n.id]));

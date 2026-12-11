@@ -1,5 +1,13 @@
 export { foundationLoads } from './foundationLoads';
 export { panelPtLoads, PT_CASE } from './ptLoads';
+export {
+  DEFAULT_PT_LOSSES, DEFAULT_PT_STRAND, PT_FINAL_CASE, PT_LEGACY_CASE, PT_TRANSFER_CASE, ptTendonForces,
+  type PtForcePoint, type PtTendonForceResult,
+} from './ptLosses';
+export {
+  designPtSlab, writePtPlanDXF,
+  type PtSlabDesignResult, type PtStripDesign, type PtPunchingCheck, type PtStressCheck,
+} from './ptDesign';
 export { validPtProfile } from './ptProfile';
 export * from './types';
 export { analyze, combine, ModelError } from './analyze';
@@ -27,6 +35,10 @@ export * from './windCfd';
 export { findBay, panelEdgeLoads, slabLoadForCase, unsupportedSlabEdges, type Bay } from './slabs';
 export { rcmOrder } from './analyze';
 export { designPileCap, designMat, pileLayout, defaultPileCap, defaultMat, type PileCapInput, type PileCapResult, type MatInput, type MatResult, type MatColumn } from './foundations';
+export {
+  applyFoundationSprings, designPileFoundationAtNode, foundationReaction, iteratePileFoundationDesign,
+  type FoundationDesignAtNode, type FoundationIterationOptions, type FoundationIterationResult,
+} from './foundationIteration';
 export { crossCheck, equilibriumChecks, memberHandCheck, tributaryChecks, appliedTotals, type CheckRow } from './crosscheck';
 export { prepareShell, recoverShell, shellElementMatrix, shellEquivalentLoad } from './shell';
 export { autoMeshSlabs, designStrips, designStripForces, type ShellMeshOptions, type DesignStrip } from './shellMesh';

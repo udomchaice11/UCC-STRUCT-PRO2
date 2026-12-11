@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.8.1
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.9.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -60,6 +60,8 @@ Create application › Upload your static files › ลาก `index.html` ก�
 - **Concrete Design Phase 3** ตรวจความชะลูดเสาด้วย moment magnification ตาม ACI 318-19 6.6.4 หรือใช้ผล P-Δ ตาม ACI 6.7, ตรวจ drift และ stability coefficient θ ตาม มยผ. 1301/1302-61, ตรวจ strong column–weak beam, capacity-design shear และระยะปลอกเขตบานพับพลาสติก พร้อมรายการคำนวณ Input → equation → substituted values → result → criteria สำหรับทุกชิ้นส่วน
 - **File Connectivity Phase 4** อ่าน/เขียน SAFE `.f2k`/`.$sf` โดยตรง ครอบคลุม point, line, slab shell, restraint, point spring, load pattern/case, point/surface/line load และ load combination; สร้างชุด benchmark สำหรับเปิดเทียบใน SAP2000, ETABS, midas และ SAFE พร้อมค่าอ้างอิง/เกณฑ์คลาดเคลื่อน
 - **Verification Phase 5** ตรวจเทียบคำตอบทฤษฎีคานต่อเนื่อง portal frame, modal ของ shear building, แผ่น Timoshenko/Mindlin และ AISC P-Δ พร้อมแสดง % difference, เกณฑ์ผ่านรายกรณี และ Verification Manual PDF ใน Help; ผล SAP2000/ETABS/midas/SAFE ยังเป็น pending จนกว่าจะได้ผลจากโปรแกรมจริง
+- **PT Slab Design 0.9.0** กำหนด strand/จำนวนเส้น/jacking และดึงปลายเดียวหรือสองปลาย คำนวณ friction–wobble–anchor set–long-term loss ตามความยาว แยก PT-Transfer/PT-Final แล้วตรวจ stress, strength, bonded reinforcement, punching, balanced load และ long-term deflection ราย design strip พร้อมขั้นตอนคำนวณและ tendon-plan DXF
+- **Foundation Feedback 0.9.0** ใช้ service/strength reactions ออกแบบ pile cap 1–9 ต้น แล้วแทน fixed support ด้วย six-DOF pile-group spring เพื่อวิเคราะห์อาคารซ้ำ; ค่า allowable และ pile axial/lateral stiffness เป็นข้อมูลที่ผู้ใช้ออกแบบต้องยืนยัน
 - **โมเดล** กริดและชั้นอิสระ วาดคาน เสา พื้น จุดรองรับ Fixed / Pinned / Roller / กำหนดเอง คานลดระดับ (rigid offset) คานหงาย ปลดแรง เสาบนคาน บันได สีชิ้นส่วน กลุ่มออกแบบ (mark); คลิกขวายกเลิกคำสั่งวาด คลุมเลือกแบบ Window/Crossing และสร้าง Member เอียง/เยื้องจากพิกัด Global X/Y/Z ได้
 - **วัสดุและหน้าตัดราย Member** เพิ่มวัสดุและหน้าตัดได้หลายรายการ แล้ว Assign ให้ Member ที่เลือกทีละชิ้นหรือทั้งชุด; Member ใหม่เลือก material/section ก่อนสร้างได้
 - **พื้น** วาดในช่องคานหรือใส่ทุกช่องของชั้น วิเคราะห์ 3D ด้วย shell mesh อัตโนมัติ ถ่าย area load และแรงสมมูล PT เข้า shell โดยตรง; วิธีถ่ายลงคานเดิมยังใช้กับการวิเคราะห์ XY/โมเดลที่ไม่ mesh

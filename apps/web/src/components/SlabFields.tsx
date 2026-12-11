@@ -9,7 +9,7 @@ const slabOptions: { v: SlabType; l: string }[] = [
   { v: 'post-tensioned', l: 'โพสเทนชัน (PT)' },
 ];
 
-export const ptScope = 'พื้น PT ใช้ถ่ายน้ำหนักลงคานสี่ด้านแบบประมาณ ยังไม่คำนวณแรงอัดล่วงหน้า แนวลวด การสูญเสียแรง หรือ punching shear';
+export const ptScope = 'พื้น PT จะสร้าง shell และกำหนด tendon/loss รายแผงภายหลัง จากนั้นตรวจ Transfer/Service stress, strength, punching และ deflection ตาม design strip';
 
 export function SlabFields({ slab, onChange }: { slab: BuildingParams['slab']; onChange: (slab: BuildingParams['slab']) => void }) {
   return <>

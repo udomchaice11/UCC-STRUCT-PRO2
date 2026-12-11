@@ -1,10 +1,12 @@
 import { validPtProfile } from './ptProfile';
+import { PT_FINAL_CASE, PT_LEGACY_CASE, PT_TRANSFER_CASE, ptTendonForces } from './ptLosses';
 import type { Model, NodalLoad, SlabPanel } from './types';
 
-export const PT_CASE = 'PT';
+/** Legacy alias. New work should use PT_TRANSFER_CASE and PT_FINAL_CASE. */
+export const PT_CASE = PT_LEGACY_CASE;
 
 /** Static transfer of the tendon wrench to the four supporting frame joints. */
-export function panelPtLoads(model: Model, panel: SlabPanel): { loads: NodalLoad[]; error?: string } {
+export function panelPtLoads(model: Model, panel: SlabPanel, stage: 'transfer' | 'final' = 'final', caseId = PT_CASE): { loads: NodalLoad[]; error?: string } {
   const layout = panel.pt;
   if (!layout?.applyFrameLoads) return { loads: [] };
   const fail = (error: string) => ({ loads: [], error: `${panel.id}: ${error}` });
@@ -13,7 +15,8 @@ export function panelPtLoads(model: Model, panel: SlabPanel): { loads: NodalLoad
   const directions = [layout.x, layout.y];
   if (!directions.some((axis) => axis.tendons > 0)
     || directions.some((axis) => !Number.isInteger(axis.tendons) || axis.tendons < 0 ||
-      (axis.tendons > 0 && (!Number.isFinite(axis.force) || axis.force <= 0 || !axis.profile || !validPtProfile(axis.profile, panel.thickness))))) {
+      (axis.tendons > 0 && ((axis.strandsPerTendon == null && axis.jackingRatio == null && !axis.losses && (!Number.isFinite(axis.force) || axis.force <= 0))
+        || !axis.profile || !validPtProfile(axis.profile, panel.thickness))))) {
     return fail('ระบุจำนวนลวด แรงประสิทธิผล และ Profile ที่ถูกต้องทุกแนวที่มีลวด');
   }
 
@@ -29,7 +32,8 @@ export function panelPtLoads(model: Model, panel: SlabPanel): { loads: NodalLoad
     return fail('การถ่ายแรงแบบโครงต้องมีคานต่อมุมแผงโดยตรงครบสี่ด้าน และคานขอบต้องไม่มี rigid offset หรือ end release');
 
   const loads: NodalLoad[] = corners.map((node) => ({
-    case: PT_CASE, node: node!.id, F: [0, 0, 0, 0, 0, 0], ptPanel: panel.id,
+    case: caseId, node: node!.id, F: [0, 0, 0, 0, 0, 0],
+    ...(caseId === PT_CASE ? { ptPanel: panel.id } : { ptStage: panel.id }),
   }));
   const transfer = (axisX: boolean, t: number, z: number, horizontal: number, vertical: number) => {
     const length = axisX ? lx : ly;
@@ -54,17 +58,20 @@ export function panelPtLoads(model: Model, panel: SlabPanel): { loads: NodalLoad
   directions.forEach((axis, i) => {
     if (!axis.tendons || !axis.profile) return;
     const points = axis.profile;
-    const force = axis.tendons * axis.force;
     const x = i === 0;
+    const forces = ptTendonForces(axis, points, x ? lx : ly);
     for (let j = 1; j < points.length; j++) {
       const a = points[j - 1], b = points[j];
       const distance = (b.station - a.station) * (x ? lx : ly);
       const rise = b.height - a.height;
       const length = Math.hypot(distance, rise);
-      const horizontal = force * distance / length, vertical = force * rise / length;
+      const Pa = axis.tendons * forces.points[j - 1][stage];
+      const Pb = axis.tendons * forces.points[j][stage];
+      const horizontalA = Pa * distance / length, verticalA = Pa * rise / length;
+      const horizontalB = Pb * distance / length, verticalB = Pb * rise / length;
       // A tensioned segment pulls the concrete toward the other end at both endpoints.
-      transfer(x, a.station, a.height, horizontal, vertical);
-      transfer(x, b.station, b.height, -horizontal, -vertical);
+      transfer(x, a.station, a.height, horizontalA, verticalA);
+      transfer(x, b.station, b.height, -horizontalB, -verticalB);
     }
   });
   return { loads };
@@ -73,12 +80,16 @@ export function panelPtLoads(model: Model, panel: SlabPanel): { loads: NodalLoad
 export function applyPtFrameLoads(model: Model): string[] {
   const requested = (model.meta?.slabs ?? []).filter((panel) => panel.type === 'post-tensioned' && panel.pt?.applyFrameLoads);
   if (!requested.length) return [];
-  const existing = model.cases.find((loadCase) => loadCase.id === PT_CASE);
-  if (existing && (existing.kind !== 'other' || existing.selfWeight)) return ['กรณีโหลด PT สำหรับแรงลวดต้องเป็นประเภทอื่น ๆ และมีตัวคูณน้ำหนักตัวเองเป็นศูนย์'];
-  const results = requested.map((panel) => panelPtLoads(model, panel));
+  for (const id of [PT_TRANSFER_CASE, PT_FINAL_CASE, PT_CASE]) {
+    const existing = model.cases.find((loadCase) => loadCase.id === id);
+    if (existing && (existing.kind !== 'other' || existing.selfWeight)) return [`กรณีโหลด ${id} สำหรับแรงลวดต้องเป็นประเภทอื่น ๆ และมีตัวคูณน้ำหนักตัวเองเป็นศูนย์`];
+  }
+  const stages = [[PT_TRANSFER_CASE, 'transfer'], [PT_FINAL_CASE, 'final'], [PT_CASE, 'final']] as const;
+  const results = stages.flatMap(([id, stage]) => requested.map((panel) => panelPtLoads(model, panel, stage, id)));
   const errors = results.flatMap((item) => item.error ? [item.error] : []);
   if (errors.length) return errors;
-  if (!existing) model.cases.push({ id: PT_CASE, name: 'แรงสมมูลจากลวด PT · โครงคาน–เสา', kind: 'other' });
-  model.nodalLoads = [...model.nodalLoads.filter((load) => !load.ptPanel), ...results.flatMap((item) => item.loads)];
+  for (const [id, name] of [[PT_TRANSFER_CASE, 'PT Transfer · หลัง friction/anchor set'], [PT_FINAL_CASE, 'PT Final · หลัง long-term loss'], [PT_CASE, 'PT · alias ของ PT-Final']] as const)
+    if (!model.cases.some((c) => c.id === id)) model.cases.push({ id, name, kind: 'other' });
+  model.nodalLoads = [...model.nodalLoads.filter((load) => !load.ptPanel && !load.ptStage), ...results.flatMap((item) => item.loads)];
   return [];
 }

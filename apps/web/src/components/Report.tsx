@@ -346,6 +346,23 @@ export default function Report({ model, params, a, ds, ops, warnings, engineer, 
               <table><thead><tr><th>แผง</th><th>Vu (kN/m)</th><th>φVc (kN/m)</th></tr></thead>
                 <tbody>{ds.slabs.flatMap((slab) => slab.oneWayShear ? [<tr key={slab.id}><td>{slab.id}</td><td>{fmt(slab.oneWayShear.Vu)}</td><td>{fmt(slab.oneWayShear.phiVc)}</td></tr>] : [])}</tbody></table>
             </>}
+            {ds.slabs.filter((slab) => slab.pt).map((slab) => <div key={`${slab.id}-pt`}>
+              <h3>PT Slab · {slab.id} · Transfer / Service / Strength</h3>
+              <p>Balanced load {fmt(slab.pt!.balancedLoad.total)} kN/m² ({fmt(slab.pt!.balancedLoad.deadLoadPercent)}% ของ DL) ·
+                Deflection instantaneous / long-term / limit = {fmt(slab.pt!.deflection.instantaneous * 1000)} / {fmt(slab.pt!.deflection.longTerm * 1000)} / {fmt(slab.pt!.deflection.limit * 1000)} mm</p>
+              <table><thead><tr><th>Strip</th><th>P transfer/final (kN)</th><th>Stress transfer top/bottom (MPa)</th><th>Stress service top/bottom (MPa)</th><th>Mu / φMpt (kN·m)</th><th>Bonded As use/min (mm²)</th><th>สถานะ</th></tr></thead>
+                <tbody>{slab.pt!.strips.map((strip) => <tr key={strip.id}><td>{strip.id}</td><td>{fmt(strip.tendonForceTransfer)} / {fmt(strip.tendonForceFinal)}</td>
+                  <td>{fmt(strip.transferStress.top, 3)} / {fmt(strip.transferStress.bottom, 3)}</td><td>{fmt(strip.serviceStress.top, 3)} / {fmt(strip.serviceStress.bottom, 3)}</td>
+                  <td>{fmt(Math.abs(strip.strengthMoment))} / {fmt(strip.phiMpt)}</td><td>{fmt(strip.bondedAs, 0)} / {fmt(strip.minimumBondedAs, 0)}</td><td className={ST[strip.status][1]}>{ST[strip.status][0]}</td></tr>)}</tbody>
+              </table>
+              {slab.pt!.strips.flatMap((strip) => strip.calculations.map((step, index) => <table key={`${strip.id}-${index}`} style={{ marginTop: 8 }}><tbody>
+                <tr><th style={{ width: '24%' }}>{strip.id} · {step.label}</th><td>{step.equation}</td></tr>
+                <tr><th>Substituted values</th><td>{step.substitution}</td></tr><tr><th>Result</th><td>{step.result}</td></tr><tr><th>Comparison with criteria</th><td>{step.criterion}</td></tr>
+              </tbody></table>))}
+              {!!slab.pt!.punching.length && <table><thead><tr><th>Column</th><th>Vu before PT</th><th>PT vertical</th><th>Vu after PT</th><th>φVc</th><th>Ratio</th></tr></thead>
+                <tbody>{slab.pt!.punching.map((punch) => <tr key={punch.node}><td>{punch.column}</td><td>{fmt(punch.demandBeforePt)}</td><td>{fmt(punch.ptVertical)}</td><td>{fmt(punch.demandAfterPt)}</td><td>{fmt(punch.result.phiVc)}</td><td>{fmt(punch.result.ratio, 3)}</td></tr>)}</tbody>
+              </table>}
+            </div>)}
             <p style={{ color: '#5a6b80' }}>{[...new Set(ds.slabs.map((slab) => slab.notes[0]))].join(' · ')}</p>
           </>
         )}

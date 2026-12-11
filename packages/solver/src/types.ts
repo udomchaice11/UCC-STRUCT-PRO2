@@ -107,6 +107,8 @@ export interface LoadCase {
 export interface NodalLoad {
   generatedSeismic?: boolean;
   ptPanel?: string;
+  /** PT staged load source; separate from ptPanel to preserve legacy PT load queries. */
+  ptStage?: string;
   case: string;
   node: string;
   /** FX, FY, FZ (kN), MX, MY, MZ (kN·m) in global axes */
@@ -163,11 +165,51 @@ export interface PtProfilePoint {
   height: number;
 }
 
+export interface PtStrandDefinition {
+  /** Display name, e.g. 12.7 mm low-relaxation strand. */
+  name: string;
+  /** Nominal steel area of one strand, mm². */
+  area: number;
+  /** Characteristic tensile strength, MPa. */
+  fpu: number;
+  /** Strand elastic modulus, MPa. */
+  Eps: number;
+}
+
+export interface PtLossParameters {
+  /** Curvature friction coefficient μ (1/rad). */
+  frictionMu: number;
+  /** Wobble coefficient K (1/m). */
+  wobbleK: number;
+  /** Anchorage seating at each stressed end, mm. */
+  anchorSet: number;
+  /** Long-term loss after transfer, percent of post-anchor force. */
+  longTermPercent: number;
+  /** Defaults are deliberately not accepted until the designer confirms them. */
+  confirmed: boolean;
+}
+
+export interface PtStressLimits {
+  /** Compression is entered as a positive magnitude, MPa. */
+  transferCompression: number;
+  transferTension: number;
+  serviceCompression: number;
+  serviceTension: number;
+}
+
 export interface PtTendonLayout {
   layout: 'banded' | 'uniform';
+  /** Number of tendons across the panel. */
   tendons: number;
+  /** Legacy effective force per tendon, kN. Used when strand data are absent. */
   force: number;
   profile?: PtProfilePoint[];
+  strand?: PtStrandDefinition;
+  strandsPerTendon?: number;
+  /** Jacking stress as a fraction of fpu. */
+  jackingRatio?: number;
+  stressing?: 'one-end' | 'two-end';
+  losses?: PtLossParameters;
 }
 
 export interface PtSlabLayout {
@@ -178,6 +220,11 @@ export interface PtSlabLayout {
   drop?: { x: number; y: number; depth: number };
   capital?: { x: number; y: number; depth: number };
   bandBeam?: { width: number; depth: number };
+  /** Concrete strength at transfer, MPa. Defaults to 0.75fc when omitted. */
+  fci?: number;
+  stressLimits?: PtStressLimits;
+  /** Long-term deflection multiplier applied to the sustained elastic component. */
+  longTermDeflectionMultiplier?: number;
   x: PtTendonLayout;
   y: PtTendonLayout;
 }
@@ -238,6 +285,19 @@ export interface FoundationAssignment {
   spacing: number;
   thickness: number;
   pileLength: number;
+  /** Allowable compression/uplift per pile, kN. */
+  allowableCompression?: number;
+  allowableUplift?: number;
+  /** Single-pile head stiffness, kN/m. Required before feedback analysis. */
+  pileAxialStiffness?: number;
+  pileLateralStiffness?: number;
+  /** Pile-cap and column design data. */
+  fc?: number;
+  fy?: number;
+  columnX?: number;
+  columnY?: number;
+  /** Replace the ideal support by the condensed pile-group spring on the next analysis. */
+  useInAnalysis?: boolean;
 }
 
 export interface ModelMeta {

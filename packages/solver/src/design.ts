@@ -3,6 +3,7 @@
 import { memberStations, type Stations } from './diagram';
 import { lookup } from './lookup';
 import { slabLoadForCase } from './slabs';
+import { designPtSlab, type PtSlabDesignResult } from './ptDesign';
 import type { AnalysisResult, Model, SlabPanel } from './types';
 import {
   buildCalculationReport, checkDuctility, checkStoryDrift, momentMagnification,
@@ -400,6 +401,7 @@ export interface SlabDesign {
   short: { neg: number; pos: number; bars: string; barsNeg: string };
   long: { neg: number; pos: number; bars: string; barsNeg: string };
   status: Status; notes: string[];
+  pt?: PtSlabDesignResult;
 }
 
 function slabBars(MkNm: number, t: number, fc: number, fy: number, maxS: number) {
@@ -412,7 +414,7 @@ function slabBars(MkNm: number, t: number, fc: number, fy: number, maxS: number)
   return { label: `DB${db} @ ${s} mm`, ok: f.ok && (1000 * area(db)) / s >= As - 1e-8, d, provided: (1000 * area(db)) / s };
 }
 
-export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode = 'eit'): SlabDesign {
+export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode = 'eit', analysis?: AnalysisResult): SlabDesign {
   const mat = model.materials[0];
   const fc = mat.fc ?? 24, fy = mat.fy ?? 390;
   const lx = p.x1 - p.x0, ly = p.y1 - p.y0;
@@ -424,10 +426,12 @@ export function designSlab(model: Model, p: SlabPanel, code: ConcreteDesignCode 
   const wu = governing ? Math.max(0, governing.q) : 1.2 * p.dead + 1.6 * p.live;
   if (p.type === 'post-tensioned' || p.postTensioned) {
     const unchecked = { neg: 0, pos: 0, bars: '—', barsNeg: '—' };
+    const pt = analysis && p.pt ? designPtSlab(model, analysis, p) : undefined;
     return {
       id: p.id, type: p.type, story: p.story, lx, ly, t: p.thickness, tmin: Number.NaN, wu,
-      loadCombo: governing?.id, short: unchecked, long: { ...unchecked }, status: 'warn',
-      notes: ['พื้นโพสเทนชัน: ยังไม่ได้ตรวจแรงอัดล่วงหน้า แนวลวด การสูญเสียแรง และ punching shear'],
+      loadCombo: governing?.id, short: unchecked, long: { ...unchecked }, status: pt?.status ?? 'warn', pt,
+      notes: pt ? [`PT strip design: ${pt.strips.length} strips · balanced load ${pt.balancedLoad.total.toFixed(2)} kN/m²`, ...pt.notes]
+        : ['พื้นโพสเทนชัน: ต้องรันวิเคราะห์ shell ก่อนจึงจะตรวจ loss, stress, strength, punching และ deflection ได้'],
     };
   }
   const notes: string[] = ['วิธีประมาณ: แบ่งน้ำหนักแบบ Grashoff และสัมประสิทธิ์โมเมนต์แบบทางเดียว ใช้ตรวจเบื้องต้น จะแทนด้วย FEM แผ่นพื้นในเฟสถัดไป'];
@@ -624,7 +628,7 @@ export function designAll(model: Model, a: AnalysisResult, code: ConcreteDesignC
   }
   const groups = designGroups(model, a, beams, columns);
   const order = (kind: string) => model.members.filter((m) => m.kind === kind).map((m) => m.id);
-  const slabs = (model.meta?.slabs ?? []).map((p) => designSlab(model, p, code));
+  const slabs = (model.meta?.slabs ?? []).map((p) => designSlab(model, p, code, a));
   const footings = model.supports.map((s) => designFooting(model, a, s.node)).filter((x): x is FootingDesign => !!x);
   const beamRows = order('beam').map((id) => beams.get(id)).filter((x): x is BeamDesign => !!x);
   const columnRows = order('column').map((id) => columns.get(id)).filter((x): x is ColumnDesign => !!x);
