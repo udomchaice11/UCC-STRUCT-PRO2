@@ -2,24 +2,25 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, Columns3, Copy, FileText, Layers, Plus, Printer, RectangleHorizontal, Square, Trash2, X } from 'lucide-react';
 import {
   defaultMat, defaultPileCap, designMat, designPileCap, type MatInput, type MatResult, type PileCapInput, type PileCapResult,
-  defaultPrecastWall, defaultStair, designBeamSection, designColumnSection, designFootingSection, designPrecastWall, designSlab, designStair,
+  defaultPrecastWall, defaultPtBeam, defaultStair, designBeamSection, designColumnSection, designFootingSection, designPrecastWall, designPtBeam, designSlab, designStair,
   type BeamDesign, type BeamInput, type ColumnDesign, type FootingDesign, type Model, type PrecastWallInput, type PrecastWallResult, type SlabDesign,
-  type SlabPanel, type StairInput, type StairResult,
+  type PtBeamDesignResult, type PtBeamInput, type SlabPanel, type StairInput, type StairResult,
 } from '@udomstr/solver';
 import { Glyph, Logo } from '../components/Brand';
 import { NumField, SelectField, STEEL_GRADES, Toggle } from '../components/Fields';
-import { HorizontalJoint, StairSection, VerticalJoint, WallElevation } from '../components/PrecastViews';
+import { HorizontalJoint, PanelLifting, StairSection, VerticalJoint, WallElevation } from '../components/PrecastViews';
 import { BeamElevation, BeamSection, ColumnSection, FootingPlan, PMChart } from '../components/RebarViews';
 import { BeamCalc, ColumnCalc, FootingCalc } from '../components/Report';
 import { MatPlan, PileCapPlan } from '../components/FoundationViews';
 import { fmt, ratioText } from '../lib/format';
 
-type Kind = 'beam' | 'column' | 'slab' | 'footing' | 'pilecap' | 'mat' | 'stair' | 'wall';
+type Kind = 'beam' | 'ptbeam' | 'column' | 'slab' | 'footing' | 'pilecap' | 'mat' | 'stair' | 'wall';
 interface ColIn { b: number; h: number; fc: number; fy: number; fys: number; Pu: number; Mu3: number; Mu2: number; Vu: number }
 interface FootIn { c: number; Ps: number; Pu: number; qa: number; fc: number; fy: number }
 interface SlabIn { lx: number; ly: number; t: number; type: SlabPanel['type']; dead: number; live: number; cont: [boolean, boolean, boolean, boolean]; fc: number; fy: number }
 type DM =
   | { id: string; kind: 'beam'; name: string; input: BeamInput }
+  | { id: string; kind: 'ptbeam'; name: string; input: PtBeamInput }
   | { id: string; kind: 'column'; name: string; input: ColIn }
   | { id: string; kind: 'footing'; name: string; input: FootIn }
   | { id: string; kind: 'slab'; name: string; input: SlabIn }
@@ -28,13 +29,14 @@ type DM =
   | { id: string; kind: 'pilecap'; name: string; input: PileCapInput }
   | { id: string; kind: 'mat'; name: string; input: MatInput };
 
-const KIND_TH: Record<Kind, string> = { beam: 'คาน', column: 'เสา', slab: 'พื้น', footing: 'ฐานรากแผ่เดี่ยว', pilecap: 'ฐานรากเสาเข็ม', mat: 'ฐานรากแผ่ (Mat)', stair: 'บันได', wall: 'ผนังสำเร็จรูป' };
+const KIND_TH: Record<Kind, string> = { beam: 'คาน', ptbeam: 'คาน PT', column: 'เสา', slab: 'พื้น', footing: 'ฐานรากแผ่เดี่ยว', pilecap: 'ฐานรากเสาเข็ม', mat: 'ฐานรากแผ่ (Mat)', stair: 'บันได', wall: 'ผนังสำเร็จรูป' };
 const LS = 'ucc.design.members';
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 function blank(kind: Kind, name: string, d: { fc: number; fy: number; fys: number }): DM {
   switch (kind) {
     case 'beam': return { id: uid(), kind, name, input: { id: name, b: 300, h: 600, L: 6, fc: d.fc, fy: d.fy, fys: d.fys, mTopI: 120, mTopJ: 110, mTopMid: 0, mBot: 80, Vu: 110, Tu: 3, defl: 0.008 } };
+    case 'ptbeam': return { id: uid(), kind, name, input: { ...defaultPtBeam, name, fc: Math.max(30, d.fc), fy: d.fy, strand: { ...defaultPtBeam.strand }, losses: { ...defaultPtBeam.losses }, profile: defaultPtBeam.profile.map((point) => ({ ...point })) } };
     case 'column': return { id: uid(), kind, name, input: { b: 400, h: 400, fc: d.fc, fy: d.fy, fys: d.fys, Pu: 1500, Mu3: 60, Mu2: 30, Vu: 40 } };
     case 'footing': return { id: uid(), kind, name, input: { c: 400, Ps: 900, Pu: 1250, qa: 150, fc: d.fc, fy: d.fy } };
     case 'slab': return { id: uid(), kind, name, input: { lx: 4, ly: 5, t: 0.13, type: 'two-way', dead: 4.6, live: 2.5, cont: [true, false, true, false], fc: d.fc, fy: d.fy } };
@@ -45,10 +47,11 @@ function blank(kind: Kind, name: string, d: { fc: number; fy: number; fys: numbe
   }
 }
 
-type Out = { beam?: BeamDesign; column?: ColumnDesign; footing?: FootingDesign; slab?: SlabDesign; stair?: StairResult; wall?: PrecastWallResult; pilecap?: PileCapResult; mat?: MatResult };
+type Out = { beam?: BeamDesign; ptbeam?: PtBeamDesignResult; column?: ColumnDesign; footing?: FootingDesign; slab?: SlabDesign; stair?: StairResult; wall?: PrecastWallResult; pilecap?: PileCapResult; mat?: MatResult };
 function compute(m: DM): Out {
   switch (m.kind) {
     case 'beam': return { beam: designBeamSection({ ...m.input, id: m.name }) };
+    case 'ptbeam': return { ptbeam: designPtBeam({ ...m.input, name: m.name }) };
     case 'column': { const i = m.input; return { column: designColumnSection({ id: m.name, b: i.b, h: i.h, fc: i.fc, fy: i.fy, fys: i.fys, Vu: i.Vu, demands: [{ Pu: i.Pu, M3: i.Mu3, M2: i.Mu2, name: 'ค่าที่ป้อน' }] }) }; }
     case 'footing': return { footing: designFootingSection({ node: m.name, ...m.input }) };
     case 'slab': {
@@ -62,7 +65,7 @@ function compute(m: DM): Out {
     case 'mat': return { mat: designMat({ ...m.input, id: m.name }) };
   }
 }
-const statusOf = (o: Out) => (o.beam ?? o.column ?? o.footing ?? o.slab ?? o.stair ?? o.wall ?? o.pilecap ?? o.mat)?.status ?? 'ok';
+const statusOf = (o: Out) => (o.beam ?? o.ptbeam ?? o.column ?? o.footing ?? o.slab ?? o.stair ?? o.wall ?? o.pilecap ?? o.mat)?.status ?? 'ok';
 const STC = { ok: 'ok', warn: 'warn', fail: 'bad' } as const;
 const STT = { ok: 'ผ่าน', warn: 'ตรวจเพิ่ม', fail: 'ไม่ผ่าน' } as const;
 
@@ -95,6 +98,56 @@ function Inputs({ m, set }: { m: DM; set: (m: DM) => void }) {
         <NumField label="Δ ใช้งาน" unit="mm" value={Math.round(i.defl * 10000) / 10} min={0} max={500} onChange={(v) => up({ defl: v / 1000 })} />
       </div>
     </>); }
+    case 'ptbeam': { const i = m.input; const losses = i.losses; const strand = i.strand;
+      const profileHeight = (index: number) => Math.round((i.profile[index]?.height ?? 0) * 1000);
+      const setHeight = (index: number, mm: number) => up({ profile: i.profile.map((point, q) => q === index ? { ...point, height: mm / 1000 } : point) });
+      return (<>
+        <p className="dim" style={{ margin: 0 }}>PT beam แบบช่วงเดียวรองรับอย่างง่าย ใช้ loss engine เดียวกับ PT slab; ค่า loss, minimum bonded steel และ PT shear capacity ต้องยืนยัน</p>
+        <div style={g2}>
+          <NumField label="b" unit="mm" value={i.b} min={150} max={3000} onChange={(v) => up({ b: v })} />
+          <NumField label="h" unit="mm" value={i.h} min={250} max={4000} onChange={(v) => up({ h: v })} />
+          <NumField label="ช่วงคาน L" unit="m" value={i.span} min={1} max={60} onChange={(v) => up({ span: v })} />
+          <NumField label="f'ci ตอนถ่ายแรง" unit="MPa" value={i.fci} min={10} max={100} onChange={(v) => up({ fci: v })} />
+        </div>
+        {mat(i)}
+        <span className="lbl">Uniform line loads</span>
+        <div style={g2}>
+          <NumField label="w ตอนถ่ายแรง" unit="kN/m" value={i.transferLoad} min={0} max={1000} onChange={(v) => up({ transferLoad: v })} />
+          <NumField label="D ใช้งาน" unit="kN/m" value={i.deadLoad} min={0} max={1000} onChange={(v) => up({ deadLoad: v })} />
+          <NumField label="L ใช้งาน" unit="kN/m" value={i.liveLoad} min={0} max={1000} onChange={(v) => up({ liveLoad: v })} />
+          <NumField label="Verified φVn PT" unit="kN" value={i.verifiedShearCapacity ?? 0} min={0} max={1e6} onChange={(v) => up({ verifiedShearCapacity: v })} />
+        </div>
+        <span className="lbl">Tendon / strand</span>
+        <div style={g2}>
+          <NumField label="จำนวน tendon" value={i.tendons} min={1} max={100} onChange={(v) => up({ tendons: Math.round(v) })} />
+          <NumField label="strand / tendon" value={i.strandsPerTendon} min={1} max={100} onChange={(v) => up({ strandsPerTendon: Math.round(v) })} />
+          <NumField label="พื้นที่ strand" unit="mm²" value={strand.area} min={1} max={1000} onChange={(v) => up({ strand: { ...strand, area: v } })} />
+          <NumField label="fpu" unit="MPa" value={strand.fpu} min={100} max={3000} onChange={(v) => up({ strand: { ...strand, fpu: v } })} />
+          <NumField label="Eps" unit="MPa" value={strand.Eps} min={1000} max={300000} onChange={(v) => up({ strand: { ...strand, Eps: v } })} />
+          <NumField label="Jacking stress / fpu" value={i.jackingRatio} min={0.1} max={1} onChange={(v) => up({ jackingRatio: v })} />
+        </div>
+        <SelectField<'one-end' | 'two-end'> label="การดึงลวด" value={i.stressing} options={[{ v: 'one-end', l: 'ดึงปลายเดียว' }, { v: 'two-end', l: 'ดึงสองปลาย' }]} onChange={(v) => up({ stressing: v })} />
+        <span className="lbl">Profile height above soffit</span>
+        <div style={g2}>
+          <NumField label="ปลาย i" unit="mm" value={profileHeight(0)} min={10} max={i.h - 10} onChange={(v) => setHeight(0, v)} />
+          <NumField label="กลางช่วง" unit="mm" value={profileHeight(1)} min={10} max={i.h - 10} onChange={(v) => setHeight(1, v)} />
+          <NumField label="ปลาย j" unit="mm" value={profileHeight(i.profile.length - 1)} min={10} max={i.h - 10} onChange={(v) => setHeight(i.profile.length - 1, v)} />
+        </div>
+        <span className="lbl">Loss parameters</span>
+        <div style={g2}>
+          <NumField label="Friction μ" value={losses.frictionMu} min={0} max={2} onChange={(v) => up({ losses: { ...losses, frictionMu: v } })} />
+          <NumField label="Wobble K" unit="1/m" value={losses.wobbleK} min={0} max={1} onChange={(v) => up({ losses: { ...losses, wobbleK: v } })} />
+          <NumField label="Anchor set" unit="mm" value={losses.anchorSet} min={0} max={100} onChange={(v) => up({ losses: { ...losses, anchorSet: v } })} />
+          <NumField label="Long-term loss" unit="%" value={losses.longTermPercent} min={0} max={100} onChange={(v) => up({ losses: { ...losses, longTermPercent: v } })} />
+        </div>
+        <Toggle label="ยืนยัน μ, K, anchor set และ long-term loss สำหรับโครงการ" checked={losses.confirmed} onChange={(v) => up({ losses: { ...losses, confirmed: v } })} />
+        <span className="lbl">Bonded reinforcement</span>
+        <div style={g2}>
+          <NumField label="Cover" unit="mm" value={i.cover} min={15} max={200} onChange={(v) => up({ cover: v })} />
+          <SelectField<number> label="เหล็กเสริม" value={i.bondedBar} options={[12, 16, 20, 25, 28, 32].map((v) => ({ v, l: `DB${v}` }))} onChange={(v) => up({ bondedBar: v })} />
+          <NumField label="As,min ที่ยืนยัน" unit="mm²" value={i.minimumBondedAs} min={0} max={1e6} onChange={(v) => up({ minimumBondedAs: v })} />
+        </div>
+      </>); }
     case 'column': { const i = m.input; return (<>
       <div style={g2}><NumField label="b" unit="mm" value={i.b} min={150} max={3000} onChange={(v) => up({ b: v })} /><NumField label="h" unit="mm" value={i.h} min={150} max={3000} onChange={(v) => up({ h: v })} /></div>
       {mat(i)}
@@ -213,9 +266,15 @@ function Inputs({ m, set }: { m: DM; set: (m: DM) => void }) {
         <NumField label="SWL หูยก/ตัว" unit="kN" value={i.liftSWL} min={5} max={200} onChange={(v) => up({ liftSWL: v })} />
         <NumField label="พิกัดเครน" unit="t" value={i.craneT} min={1} max={100} onChange={(v) => up({ craneT: v })} />
         <NumField label="Handling factor" value={i.handlingFactor ?? 1.5} min={1} max={5} onChange={(v) => up({ handlingFactor: v })} />
+         <NumField label="มุมสลิงจากแนวราบ" unit="deg" value={i.liftSlingAngle ?? 60} min={1} max={90} onChange={(v) => up({ liftSlingAngle: v })} />
+         <NumField label="Imbalance factor" value={i.liftImbalanceFactor ?? 1} min={1} max={3} onChange={(v) => up({ liftImbalanceFactor: v })} />
+         <NumField label="ระยะจุดยกจากขอบข้าง (0=auto)" unit="m" value={i.liftInset ?? 0} min={0} max={10} onChange={(v) => up({ liftInset: v })} />
+         <NumField label="ระยะจุดยกจากขอบบน" unit="m" value={i.liftTopEdge ?? 0.3} min={0.05} max={3} onChange={(v) => up({ liftTopEdge: v })} />
+         <SelectField<number> label="เหล็กเสริมรอบช่องเปิด" value={i.openingExtraBar ?? 12} options={[10, 12, 16, 20, 25].map((v) => ({ v, l: `DB${v}` }))} onChange={(v) => up({ openingExtraBar: v })} />
         <NumField label="f'c แผ่น" unit="MPa" value={i.fc} min={20} max={80} onChange={(v) => up({ fc: v })} />
         <NumField label="f'c grout" unit="MPa" value={i.fcGrout} min={20} max={100} onChange={(v) => up({ fcGrout: v })} />
       </div>
+       <Toggle label="ยืนยัน lifting plan: SWL, handling, มุมสลิง, imbalance และ embed detail" checked={!!i.liftingInputsConfirmed} onChange={(v) => up({ liftingInputsConfirmed: v })} />
       <SelectField label="fy" value={i.fy} options={STEEL_GRADES} onChange={(v) => up({ fy: v })} />
       <Toggle label="ผิวรอยต่อทำหยาบ 6 mm (μ = 1.0)" checked={i.roughened} onChange={(v) => up({ roughened: v })} />
       <h4 style={{ margin: '6px 0 0' }}>แบบหล่อ / Casting bed</h4>
@@ -233,6 +292,26 @@ function Inputs({ m, set }: { m: DM; set: (m: DM) => void }) {
 }
 
 function Results({ m, o, panel, setPanel }: { m: DM; o: Out; panel: string | null; setPanel: (id: string | null) => void }) {
+  if (o.ptbeam) { const r = o.ptbeam; return (<>
+    <table className="table"><tbody>
+      <tr><td className="mute">Tendon force</td><td>Pjack {fmt(r.force.jackingForce, 1)} kN/tendon · Ptransfer avg {fmt(r.force.averageTransfer * r.input.tendons, 1)} · Pfinal avg {fmt(r.force.averageFinal * r.input.tendons, 1)} kN</td></tr>
+      <tr><td className="mute">Strength</td><td>Mu {fmt(r.Mu, 1)} / φMpt {fmt(r.phiMnPt, 1)} kN·m · bonded {r.bondedBars} · R {ratioText(r.strengthRatio)}</td></tr>
+      <tr><td className="mute">Shear</td><td>Vu {fmt(r.Vu, 1)} kN · φVc screen {fmt(r.phiVcScreen, 1)} kN · Av/s {fmt(r.requiredAvsPerS, 3)} mm²/mm · R {ratioText(r.shearRatio)}</td></tr>
+    </tbody></table>
+    <table className="table">
+      <thead><tr><th>Station</th><th>Profile</th><th>P transfer/final</th><th>Transfer stress top/bottom</th><th>Service stress top/bottom</th></tr></thead>
+      <tbody>{r.stations.map((station) => <tr key={station.station}>
+        <td>{fmt(station.station, 3)} L</td><td>{fmt(station.height * 1000, 0)} mm</td>
+        <td>{fmt(station.transferForce, 1)} / {fmt(station.finalForce, 1)} kN</td>
+        <td>{fmt(station.transferStress.top, 3)} / {fmt(station.transferStress.bottom, 3)} MPa</td>
+        <td>{fmt(station.serviceStress.top, 3)} / {fmt(station.serviceStress.bottom, 3)} MPa</td>
+      </tr>)}</tbody>
+    </table>
+    <div className="page" style={{ width: '100%', minHeight: 0, margin: 0, padding: 16, boxShadow: 'none', border: '1px solid var(--line)' }}>
+      {r.calculations.map((calc) => <div key={calc.label} style={{ marginBottom: 10 }}><strong>{calc.label}</strong><div className="eq">{`${calc.equation}\n${calc.substitution}\n${calc.result}\nเกณฑ์: ${calc.criterion}`}</div></div>)}
+      {r.notes.map((note) => <p key={note} className="warn" style={{ margin: '5px 0' }}>{note}</p>)}
+    </div>
+  </>); }
   if (o.beam) { const d = o.beam, i = (m as Extract<DM, { kind: 'beam' }>).input; return (<>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr', gap: 8, alignItems: 'center' }}><BeamSection d={d} at="support" /><BeamSection d={d} at="mid" /><BeamElevation d={d} /></div>
     <div className="page" style={{ width: '100%', minHeight: 0, margin: 0, padding: 16, boxShadow: 'none', border: '1px solid var(--line)' }}><BeamCalc d={d} fc={i.fc} fy={i.fy} fys={i.fys} /></div>
@@ -308,19 +387,34 @@ Vu = wu L / 2 = ${fmt(s.Vu, 2)} kN/m ;  φVc = 0.75 × 0.17 √f'c b d = ${fmt(s
       <div className="glass" style={{ padding: 10, boxShadow: 'none' }}><strong style={{ fontSize: 13 }}>รอยต่อแนวดิ่ง (แปลน)</strong><VerticalJoint r={r} /></div>
     </div>
     {sel && (
+      <>
+      <PanelLifting panel={sel} />
       <table className="table">
         <thead><tr><th colSpan={2}>แผ่น {sel.id} · ชั้น {sel.story} · {fmt(sel.width, 2)} × {fmt(sel.height, 2)} m · <span className={`chip ${STC[sel.status]}`}>{STT[sel.status]} {ratioText(sel.ratio)}</span></th></tr></thead>
         <tbody>
           {[
             ['น้ำหนักแผ่น', `${fmt(sel.weight, 1)} kN = ${fmt(sel.tonnes, 2)} t · หูยก ${sel.inserts} ตัว`],
+             ['จุดยก / สถานะ', `${sel.lifting.points.map((point, index) => `P${index + 1} x=${fmt(point.x, 2)} m T=${fmt(point.slingTension, 1)} kN R=${fmt(point.ratio, 2)}`).join(' · ')} · ${sel.lifting.status}`],
+             ['เหล็ก hanger screen', sel.lifting.points.map((point, index) => `P${index + 1}: As≥${fmt(point.requiredHangerAs, 0)} mm²`).join(' · ')],
             ['แรงอัด Pu / φPn', `${fmt(sel.Pu, 0)} / ${fmt(sel.phiPn, 0)} kN (φ0.55f'cAg[1 − (klc/32h)²])`],
             ['โมเมนต์นอกระนาบ Mu / φMn', `${fmt(sel.Mu, 2)} / ${fmt(sel.phiMn, 2)} kN·m`],
             ['เหล็กแนวดิ่ง / แนวนอน', `${sel.vertBars} / ${sel.horzBars}`],
             ['รอยต่อแนวนอน Vu / φVn', `${fmt(sel.Vu, 1)} / ${fmt(sel.phiVnJoint, 1)} kN · ปลอกต่อเหล็ก ${sel.sleeves} × DB${r.input.sleeveBar}`],
           ].map(([k, v]) => <tr key={k}><td className="mute">{k}</td><td>{v}</td></tr>)}
           {sel.notes.map((n) => <tr key={n}><td colSpan={2} style={{ color: 'var(--warn)' }}>{n}</td></tr>)}
+           {sel.lifting.notes.map((n) => <tr key={n}><td colSpan={2} className="warn">{n}</td></tr>)}
         </tbody>
       </table>
+       {!!sel.openingReinforcement.length && <table className="table">
+         <thead><tr><th>ช่องเปิด</th><th>Jamb ต่อข้าง</th><th>Header/Sill ต่อขอบ</th><th>หมายเหตุ</th></tr></thead>
+         <tbody>{sel.openingReinforcement.map((opening, index) => <tr key={index}>
+           <td>x {fmt(opening.opening.x, 2)} · {fmt(opening.opening.w, 2)}×{fmt(opening.opening.h, 2)} m</td>
+           <td>As≥{fmt(opening.jambRequired, 0)} → {opening.jambBars}-DB{opening.bar}</td>
+           <td>As≥{fmt(opening.headerRequired, 0)} → {opening.headerBars}-DB{opening.bar}</td>
+           <td className="dim">replacement steel; lintel/anchorage ตรวจเพิ่ม</td>
+         </tr>)}</tbody>
+       </table>}
+       </>
     )}
     <table className="table"><tbody>
       <tr><td className="mute">โมเมนต์พลิกคว่ำที่ฐานผนัง</td><td>Mu {fmt(r.overturning.Mu, 0)} kN·m → แรงดึงปลายผนัง {fmt(r.overturning.T, 0)} kN → ปลอกต่อเหล็กปลายผนัง {r.overturning.endSleeves} × DB{r.input.sleeveBar}</td></tr>
@@ -377,7 +471,7 @@ export default function DesignModule({ onBack, start }: { onBack: () => void; st
   const out = useMemo(() => new Map(members.map((m) => { try { return [m.id, compute(m)] as const; } catch { return [m.id, {} as Out] as const; } })), [members]);
   const cur = members.find((m) => m.id === sel) ?? null;
   const add = (kind: Kind) => {
-    const prefix = { beam: 'B', column: 'C', slab: 'S', footing: 'F', pilecap: 'PC', mat: 'MAT', stair: 'ST', wall: 'W' }[kind];
+    const prefix = { beam: 'B', ptbeam: 'PTB', column: 'C', slab: 'S', footing: 'F', pilecap: 'PC', mat: 'MAT', stair: 'ST', wall: 'W' }[kind];
     let k = 1;
     while (members.some((m) => m.name === `${prefix}${k}`)) k++;
     const m = blank(kind, newName.trim() || `${prefix}${k}`, opts);
@@ -399,6 +493,7 @@ export default function DesignModule({ onBack, start }: { onBack: () => void; st
         <div className="toolgroup"><div style={{ display: 'flex', gap: 2 }}>
           <RibbonBtn icon={<Square size={22} />} label="Slab" onClick={() => add('slab')} />
           <RibbonBtn icon={<RectangleHorizontal size={22} />} label="Beam" onClick={() => add('beam')} />
+           <RibbonBtn icon={<RectangleHorizontal size={22} />} label="PT Beam" onClick={() => add('ptbeam')} />
           <RibbonBtn icon={<Columns3 size={22} />} label="Column" onClick={() => add('column')} />
           <RibbonBtn icon={<Layers size={22} />} label="Footing" onClick={() => add('footing')} />
           <RibbonBtn icon={<Glyph name="pile" size={24} />} label="Pile Cap" onClick={() => add('pilecap')} />

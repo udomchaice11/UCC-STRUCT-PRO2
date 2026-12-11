@@ -33,6 +33,10 @@ export function WallElevation({ r, width = 760, selected, onPick }: { r: Precast
           <g key={p.id} onClick={() => onPick?.(p.id)} style={{ cursor: onPick ? 'pointer' : undefined }}>
             <rect x={X(p.x0)} y={Y(z0 + p.height)} width={p.width * k} height={p.height * k} fill={CONC} stroke={sel ? 'var(--acc)' : INK} strokeWidth={sel ? 2.4 : 1} />
             {p.openings.map((o, i) => <rect key={i} x={X(p.x0 + o.x)} y={Y(z0 + o.sill + o.h)} width={o.w * k} height={Math.min(o.h, p.height - o.sill) * k} fill="var(--panel-solid)" stroke={INK} strokeWidth="0.8" />)}
+             {p.lifting.points.map((point, i) => <g key={`lift-${i}`}>
+               <circle cx={X(p.x0 + point.x)} cy={Y(z0 + point.y)} r="4.5" fill="var(--panel-solid)" stroke={point.ratio <= 1 ? '#12804f' : '#c62a45'} strokeWidth="2" />
+               <line x1={X(p.x0 + point.x) - 4} x2={X(p.x0 + point.x) + 4} y1={Y(z0 + point.y)} y2={Y(z0 + point.y)} stroke={INK} strokeWidth="0.8" />
+             </g>)}
             <rect x={X(p.x0)} y={Y(z0)} width={p.width * k} height={input.jointH * k + 1} fill={GROUT} />
             <circle cx={X(p.x0) + 9} cy={Y(z0 + p.height) + 10} r="4" fill={STC[p.status]} />
             <text x={X(p.x0) + 17} y={Y(z0 + p.height) + 14} fontSize="11" fontWeight="600" fill={INK} fontFamily="var(--mono)">{p.id}</text>
@@ -50,6 +54,30 @@ export function WallElevation({ r, width = 760, selected, onPick }: { r: Precast
       <line x1={X(input.length)} x2={X(input.length)} y1={Y(0) + 19} y2={Y(0) + 29} stroke="var(--mute)" />
     </svg>
   );
+}
+
+/** Selected panel rigging elevation with insert coordinates and calculated sling tensions. */
+export function PanelLifting({ panel, width = 520 }: { panel: PrecastWallResult['panels'][number]; width?: number }) {
+  const pad = 42, top = 76;
+  const k = Math.min((width - 2 * pad) / panel.width, 250 / panel.height);
+  const W = panel.width * k, H = panel.height * k;
+  const X = (x: number) => pad + x * k;
+  const Y = (y: number) => top + H - y * k;
+  const hookX = X(panel.lifting.netCentroidX), hookY = 24;
+  return <svg viewBox={`0 0 ${W + 2 * pad} ${H + 125}`} width="100%" role="img" aria-label={`ผังจุดยกแผ่น ${panel.id}`}>
+    <rect x={X(0)} y={Y(panel.height)} width={W} height={H} fill={CONC} stroke={INK} />
+    {panel.openings.map((opening, index) => <rect key={index} x={X(opening.x)} y={Y(opening.sill + opening.h)} width={opening.w * k} height={opening.h * k} fill="var(--panel-solid)" stroke={INK} />)}
+    {panel.lifting.points.map((point, index) => <g key={index}>
+      <line x1={hookX} y1={hookY} x2={X(point.x)} y2={Y(point.y)} stroke="var(--acc)" strokeWidth="1.5" />
+      <circle cx={X(point.x)} cy={Y(point.y)} r="5" fill="var(--panel-solid)" stroke={point.ratio <= 1 ? '#12804f' : '#c62a45'} strokeWidth="2.5" />
+      <text x={X(point.x)} y={Y(point.y) + 17} textAnchor="middle" fontSize="9.5" fill={INK} fontFamily="var(--mono)">P{index + 1} x={fmt(point.x, 2)}</text>
+      <text x={X(point.x)} y={Y(point.y) + 29} textAnchor="middle" fontSize="9.5" fill="var(--mute)" fontFamily="var(--mono)">{fmt(point.slingTension, 1)} kN · R={fmt(point.ratio, 2)}</text>
+    </g>)}
+    <path d={`M${hookX - 8},${hookY} h16 l-4,-8 h-8 z`} fill="var(--acc)" />
+    <line x1={X(panel.lifting.netCentroidX)} x2={X(panel.lifting.netCentroidX)} y1={Y(0)} y2={Y(panel.height)} stroke="#a35f00" strokeDasharray="4 3" />
+    <text x={X(panel.lifting.netCentroidX) + 5} y={Y(0) + 14} fontSize="9.5" fill="#a35f00" fontFamily="var(--mono)">CG x={fmt(panel.lifting.netCentroidX, 3)} m</text>
+    <text x={pad} y={H + top + 62} fontSize="10.5" fill={INK}>น้ำหนักออกแบบยก {fmt(panel.lifting.designWeight, 1)} kN · มุมสลิง {fmt(panel.lifting.slingAngle, 0)}° · สถานะ {panel.lifting.status}</text>
+  </svg>;
 }
 
 /** Horizontal joint: grout bed, grouted splice sleeve, slab bearing. */

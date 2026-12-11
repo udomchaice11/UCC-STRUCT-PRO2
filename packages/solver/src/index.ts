@@ -5,9 +5,13 @@ export {
   type PtForcePoint, type PtTendonForceResult,
 } from './ptLosses';
 export {
-  designPtSlab, writePtPlanDXF,
+  designPtSlab, ptRectStress, writePtPlanDXF,
   type PtSlabDesignResult, type PtStripDesign, type PtPunchingCheck, type PtStressCheck,
 } from './ptDesign';
+export {
+  defaultPtBeam, designPtBeam,
+  type PtBeamInput, type PtBeamDesignResult, type PtBeamStationResult, type PtBeamStressCheck,
+} from './ptBeam';
 export { validPtProfile } from './ptProfile';
 export * from './types';
 export { analyze, combine, ModelError } from './analyze';
@@ -37,7 +41,7 @@ export { buildNodalMass, solveModes, responseSpectrum } from './advanced';
 export { winklerSpring, pileGroupSpring } from './springs';
 export { memberAxes, memberEnds, type Vec3 } from './frame';
 export * as io from './io';
-export { designPrecastWall, cutPanels, validatePanelCuts, defaultPrecastWall, designStair, defaultStair, type PrecastWallInput, type PrecastWallResult, type PanelResult, type Opening, type StairInput, type StairResult } from './precast';
+export { designPrecastWall, cutPanels, validatePanelCuts, defaultPrecastWall, designStair, defaultStair, type PrecastWallInput, type PrecastWallResult, type PanelResult, type Opening, type OpeningReinforcement, type PanelLiftingResult, type LiftingPointResult, type StairInput, type StairResult } from './precast';
 export * from './thai';
 export * from './thaiStructuralRegulation';
 export * from './seismicDesignRegulation';

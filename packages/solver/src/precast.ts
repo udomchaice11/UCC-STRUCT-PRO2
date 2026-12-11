@@ -47,6 +47,14 @@ export interface PrecastWallInput {
   verticalFormPressure?: number;
   verticalFormCapacity?: number;
   handlingFactor?: number;
+  /** Lifting geometry and load sharing. Values remain project/rigging inputs. */
+  liftSlingAngle?: number;
+  liftImbalanceFactor?: number;
+  liftInset?: number;
+  liftTopEdge?: number;
+  liftingInputsConfirmed?: boolean;
+  /** Bar used to replace distributed reinforcement interrupted by openings, mm. */
+  openingExtraBar?: number;
   /** Joint family. Non-default systems require verified project capacities. */
   jointSystem?: 'grouted-sleeve-loop' | 'welded-plate' | 'proprietary';
   jointShearCapacity?: number;
@@ -60,8 +68,35 @@ export const defaultPrecastWall: PrecastWallInput = {
   liftSWL: 25, craneT: 8, roughened: false, sleeveBar: 16,
   castingOrientation: 'horizontal', castingBedArea: 25, castingBedCapacity: 0,
   verticalFormPressure: 0, verticalFormCapacity: 0, handlingFactor: 1.5,
+  liftSlingAngle: 60, liftImbalanceFactor: 1.0, liftInset: 0, liftTopEdge: 0.30,
+  liftingInputsConfirmed: false, openingExtraBar: 12,
   jointSystem: 'grouted-sleeve-loop', jointShearCapacity: 0, jointTensionCapacity: 0,
 };
+
+export interface OpeningReinforcement {
+  opening: Opening;
+  jambRequired: number; headerRequired: number;
+  jambBars: number; headerBars: number; bar: number;
+  providedJamb: number; providedHeader: number;
+  status: 'ok' | 'fail'; notes: string[];
+}
+
+export interface LiftingPointResult {
+  x: number; y: number;
+  verticalReaction: number;
+  slingTension: number;
+  ratio: number;
+  requiredHangerAs: number;
+}
+
+export interface PanelLiftingResult {
+  netCentroidX: number;
+  designWeight: number;
+  slingAngle: number;
+  points: LiftingPointResult[];
+  status: 'ok' | 'fail' | 'blocked';
+  notes: string[];
+}
 
 export interface PanelResult {
   id: string; story: number; x0: number; x1: number; width: number; height: number;
@@ -74,6 +109,8 @@ export interface PanelResult {
   vertBars: string; horzBars: string;
   Vu: number; sleeves: number; phiVnJoint: number;
   inserts: number;
+  lifting: PanelLiftingResult;
+  openingReinforcement: OpeningReinforcement[];
   status: Status; notes: string[];
 }
 
@@ -146,6 +183,16 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
   const notes: string[] = [];
   const { length: L, t, fc, fy } = inp;
   const ns = inp.storyHeights.length;
+  const minStory = Math.min(...inp.storyHeights);
+  const invalidOpenings = inp.openings.filter((opening) => !(opening.x >= 0 && opening.w > 0 && opening.x + opening.w <= L + 1e-9
+    && opening.sill >= 0 && opening.h > 0 && opening.sill + opening.h <= minStory + 1e-9));
+  if (invalidOpenings.length) notes.push(`${invalidOpenings.length} ช่องเปิดอยู่นอกขอบผนัง/ความสูงชั้น หรือมีขนาดไม่เป็นบวก`);
+  for (let i = 0; i < inp.openings.length; i++) for (let j = i + 1; j < inp.openings.length; j++) {
+    const a = inp.openings[i], b = inp.openings[j];
+    const overlapX = a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9;
+    const overlapY = a.sill < b.sill + b.h - 1e-9 && b.sill < a.sill + a.h - 1e-9;
+    if (overlapX && overlapY) notes.push(`ช่องเปิด ${i + 1} และ ${j + 1} ซ้อนทับกัน`);
+  }
   const resolved = inp.manualCuts?.length ? validatePanelCuts(L, inp.manualCuts, inp.maxPanelWidth, inp.openings, inp.minPier) : cutPanels(L, inp.maxPanelWidth, inp.openings, inp.minPier);
   const { cuts, error } = resolved;
   if (error) notes.push(error);
@@ -177,6 +224,10 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
   const vertBars = `${layers === 2 ? '2 ชั้น ' : ''}DB${db} @ ${sV} mm`;
   const horzBars = `${layers === 2 ? '2 ชั้น ' : ''}DB${db} @ ${sH} mm`;
   const AsV_perm = ((1000 * area(db)) / sV) * (layers === 2 ? 1 : 1); // tension face only
+  const AsV_totalPerm = ((1000 * area(db)) / sV) * layers;
+  const AsH_totalPerm = ((1000 * area(db)) / sH) * layers;
+  const openingBar = inp.openingExtraBar ?? 12;
+  const openingBarArea = Math.max(area(openingBar), 1e-9);
   let worst: Status = 'ok';
   for (let k = 0; k < ns; k++) {
     const h = inp.storyHeights[k] - inp.jointH;
@@ -215,16 +266,85 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
       const vmax = 0.75 * Math.min(0.2 * Math.min(fc, inp.fcGrout), 3.3 + 0.08 * Math.min(fc, inp.fcGrout), 11) * tmm * net * 1000 / 1000;
       if (Vu > vmax) pnotes.push(`แรงเฉือนที่รอยต่อแนวนอน ${Vu.toFixed(0)} kN เกินขีดจำกัดของ shear friction ${vmax.toFixed(0)} kN`);
       ratio = Math.max(ratio, Vu / phiVnJoint);
-       // lifting insert count uses the user handling factor; insert SWL remains manufacturer/project data.
-       const inserts = Math.max(2, Math.ceil(((inp.handlingFactor ?? 1.5) * Wkn) / inp.liftSWL));
+       // Lifting: rigid-strip equilibrium distributes the amplified panel weight to the insert coordinates.
+       // SWL, sling geometry, dynamic/imbalance factor and embed reinforcement remain verified project/vendor inputs.
+       const handling = inp.handlingFactor ?? 1.5;
+       const angleDeg = inp.liftSlingAngle ?? 60;
+       const sinAngle = Math.sin((angleDeg * Math.PI) / 180);
+       const imbalance = inp.liftImbalanceFactor ?? 1;
+       const angleOK = angleDeg > 0 && angleDeg <= 90 && sinAngle > 1e-6;
+       const countDenominator = inp.liftSWL * Math.max(sinAngle, 1e-6);
+       const insertEstimate = countDenominator > 0 && Number.isFinite(countDenominator)
+         ? Math.ceil((handling * Wkn * Math.max(imbalance, 0)) / countDenominator) : 2;
+       const inserts = Math.max(2, Math.min(12, insertEstimate));
+       const netArea = Math.max(1e-9, width * h - ops.reduce((sum, opening) => sum + opening.w * Math.min(opening.h, h - opening.sill), 0));
+       const netFirstMoment = width * h * width / 2 - ops.reduce((sum, opening) => {
+         const oh = Math.max(0, Math.min(opening.h, h - opening.sill));
+         return sum + opening.w * oh * (opening.x + opening.w / 2);
+       }, 0);
+       const netCentroidX = netFirstMoment / netArea;
+       const mechanicsInset = 0.5 * (1 - 1 / Math.sqrt(2)) * width;
+       const requestedInset = inp.liftInset ?? 0;
+       const inset = requestedInset > 0 ? requestedInset : mechanicsInset;
+       const topEdge = inp.liftTopEdge ?? 0.30;
+       const liftNotes: string[] = [];
+       let liftStatus: PanelLiftingResult['status'] = 'ok';
+       if (!(inp.liftSWL > 0) || !angleOK || !(imbalance >= 1) || !(inset >= 0 && inset < width / 2) || !(topEdge > 0 && topEdge < h)) {
+         liftStatus = 'blocked';
+         liftNotes.push('วิเคราะห์จุดยกถูกบล็อก: ตรวจ SWL, มุมสลิง, imbalance factor, ระยะ inset และระยะจากขอบบน');
+       }
+       if (!inp.liftingInputsConfirmed) {
+         liftStatus = 'blocked';
+         liftNotes.push('ต้องยืนยัน SWL/มุมสลิง/handling/imbalance และรายละเอียด embed จาก lifting plan หรือผู้ผลิต');
+       }
+       if (!(requestedInset > 0)) liftNotes.push('ตำแหน่งอัตโนมัติใช้ a=(1−1/√2)L/2 สำหรับแถบสม่ำเสมอ; ต้องยืนยันกับ rigging geometry จริง');
+       const left = Math.min(inset, width / 2 - 1e-6), right = width - left;
+       const xs = Array.from({ length: inserts }, (_, index) => inserts === 1 ? width / 2 : left + index * (right - left) / (inserts - 1));
+       const xbar = xs.reduce((sum, x) => sum + x, 0) / xs.length;
+       const sumDx2 = xs.reduce((sum, x) => sum + (x - xbar) ** 2, 0);
+       const designWeight = handling * Wkn;
+       const lambda = sumDx2 > 1e-12 ? designWeight * (netCentroidX - xbar) / sumDx2 : 0;
+       const reactions = xs.map((x) => designWeight / xs.length + lambda * (x - xbar));
+       if (reactions.some((reaction) => reaction < -1e-8)) {
+         liftStatus = 'fail';
+         liftNotes.push('ตำแหน่งจุดยกทำให้เกิดแรงยกติดลบตามสมมติฐาน rigid strip; ต้องจัดตำแหน่ง/อุปกรณ์ equalizer ใหม่');
+       }
+       const liftingPoints = xs.map((x, index): LiftingPointResult => {
+         const slingTension = Math.max(0, reactions[index]) * imbalance / Math.max(sinAngle, 1e-6);
+         return { x, y: h - topEdge, verticalReaction: reactions[index], slingTension,
+           ratio: inp.liftSWL > 0 ? slingTension / inp.liftSWL : Number.POSITIVE_INFINITY,
+           requiredHangerAs: slingTension * 1000 / (0.9 * fy) };
+       });
+       if (liftingPoints.some((point) => point.ratio > 1 + 1e-9)) {
+         liftStatus = 'fail';
+         liftNotes.push('แรงสลิงต่อจุดเกิน SWL ที่ผู้ใช้กรอก');
+       }
+       liftNotes.push('As,hanger เป็น steel-tension screen ด้วย φ=0.90 เท่านั้น; concrete breakout/splitting, edge distance และ embed reinforcement ต้องใช้ผล qualification ของ insert');
+       const lifting: PanelLiftingResult = { netCentroidX, designWeight, slingAngle: angleDeg, points: liftingPoints, status: liftStatus, notes: liftNotes };
+       const openingReinforcement = ops.map((opening): OpeningReinforcement => {
+         const jambRequired = AsV_totalPerm * opening.w / 2;
+         const headerRequired = AsH_totalPerm * Math.min(opening.h, h - opening.sill) / 2;
+         const jambBars = Math.max(1, Math.ceil(jambRequired / openingBarArea));
+         const headerBars = Math.max(1, Math.ceil(headerRequired / openingBarArea));
+         const geometryOK = opening.x >= -1e-9 && opening.x + opening.w <= width + 1e-9 && opening.sill >= -1e-9 && opening.sill + opening.h <= h + 1e-9;
+         return { opening, jambRequired, headerRequired, jambBars, headerBars, bar: openingBar,
+           providedJamb: jambBars * openingBarArea, providedHeader: headerBars * openingBarArea,
+           status: geometryOK ? 'ok' : 'fail', notes: [
+             'เหล็กเสริมนี้ชดเชยเหล็กกระจายขั้นต่ำที่ถูกช่องเปิดตัด แบ่งครึ่งไปแต่ละขอบ',
+             'กำลัง lintel/sill, diagonal cracking และระยะพัฒนา/ต่อทาบตาม ACI 318-19 Chapter 25 ต้องตรวจจาก load path และรายละเอียดจริง',
+           ] };
+       });
       if (tonnes > inp.craneT) pnotes.push(`แผ่นหนัก ${tonnes.toFixed(1)} t เกินพิกัดเครน ${inp.craneT} t ลดความกว้างแผ่น`);
       if (net < inp.minPier) pnotes.push('ส่วนทึบของแผ่นแคบเกินไป');
       let status: Status = ratio > 1 || !need.ok || net < inp.minPier ? 'fail' : pnotes.length ? 'warn' : 'ok';
+       if (lifting.status === 'fail' || openingReinforcement.some((opening) => opening.status === 'fail')) status = 'fail';
+       else if (lifting.status === 'blocked' && status === 'ok') status = 'warn';
       if (slender <= 0) status = 'fail';
       if (status === 'fail') worst = 'fail'; else if (status === 'warn' && worst === 'ok') worst = 'warn';
       panels.push({
         id: `${inp.name}-${k + 1}${String.fromCharCode(65 + p)}`, story: k + 1, x0, x1, width, height: h, openings: ops, netWidth: net,
-        weight: Wkn, tonnes, Pu, phiPn, Mu, phiMn: phiMnV, ratio, vertBars, horzBars, Vu, sleeves, phiVnJoint, inserts, status, notes: pnotes,
+         weight: Wkn, tonnes, Pu, phiPn, Mu, phiMn: phiMnV, ratio, vertBars, horzBars, Vu, sleeves, phiVnJoint, inserts,
+         lifting, openingReinforcement, status, notes: pnotes,
       });
     }
   }
@@ -292,6 +412,8 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
   else if ((castingStatus === 'blocked' || jointStatus === 'blocked') && worst === 'ok') worst = 'warn';
   notes.push('วิธีผนังอย่างง่าย ACI 318-19 §11.5.3 (k = 1.0, ปลายบนล่างยึดไม่ให้เคลื่อนที่) ใช้ได้เมื่อแรงลัพธ์อยู่ใน h/6 · รวมแรงอัดกับโมเมนต์แบบเส้นตรง (อนุรักษ์)');
   notes.push(`รอยต่อแนวนอน: shear friction μ = ${mu} (${inp.roughened ? 'ผิวทำหยาบ' : 'ผิวเรียบหล่อชิด'}) φ = 0.75 · grout f'c ${inp.fcGrout} MPa หนา ${inp.jointH * 1000} mm`);
+  notes.push('เหล็กรอบช่องเปิดเป็น replacement reinforcement ของเหล็กกระจายขั้นต่ำ ACI 318-19 §11.6.1; ตรวจ anchorage/development ตาม Chapter 25 และออกแบบ lintel/sill เพิ่มจากแรงจริง');
+  if (invalidOpenings.length || notes.some((note) => note.includes('ซ้อนทับ'))) worst = 'fail';
   return { input: inp, cuts, panels, vJoint: { q, V: Vj, Avf, loops }, overturning: { Mu, T, As: AsT, endSleeves }, bearing: { Pu: PuB, phiBn, length: bearingLen },
     casting: { orientation, faceArea, concreteVolume, wetWeight, edgeFormArea, bedLoad, cycles, pressure, status: castingStatus, notes: castingNotes },
     jointDesign: { system, shearDemand, tensionDemand, shearCapacity, tensionCapacity, status: jointStatus, notes: jointNotes }, status: worst, notes };

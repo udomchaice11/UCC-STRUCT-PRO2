@@ -69,12 +69,13 @@ function tendonShare(panel: SlabPanel, strip: DesignStrip, axis: PtTendonLayout)
   return target;
 }
 
-function stress(P: number, e: number, M: number, b: number, t: number, compression: number, tension: number): PtStressCheck {
+export function ptRectStress(P: number, e: number, M: number, b: number, t: number, compression: number, tension: number): PtStressCheck {
   const A = b * t, I = b * t ** 3 / 12, c = t / 2;
   const axial = -P / A / 1000;
   const pe = P * e * c / I / 1000;
   const flex = M * c / I / 1000;
-  const top = axial + pe - flex, bottom = axial - pe + flex;
+  // e is positive above the centroid. Positive M is sagging: top compression, bottom tension.
+  const top = axial - pe - flex, bottom = axial + pe + flex;
   const ok = Math.max(-top, -bottom) <= compression + 1e-9 && Math.max(top, bottom) <= tension + 1e-9;
   return { top, bottom, compressionLimit: compression, tensionLimit: tension, status: ok ? 'ok' : 'fail' };
 }
@@ -172,8 +173,8 @@ export function designPtSlab(model: Model, analysis: AnalysisResult, panel: Slab
     const transferMoment = dead.get(strip.id) ?? 0;
     const serviceMoment = ptMomentRemoved(model, analysis, panel, strip, service, PT_FINAL_CASE);
     const strengthMoment = ptMomentRemoved(model, analysis, panel, strip, strengthCombo?.result, PT_FINAL_CASE);
-    const transferStress = stress(Ptransfer, e, transferMoment, strip.width, panel.thickness, limits.transferCompression, limits.transferTension);
-    const serviceStress = stress(Pfinal, e, serviceMoment, strip.width, panel.thickness, limits.serviceCompression, limits.serviceTension);
+    const transferStress = ptRectStress(Ptransfer, e, transferMoment, strip.width, panel.thickness, limits.transferCompression, limits.transferTension);
+    const serviceStress = ptRectStress(Pfinal, e, serviceMoment, strip.width, panel.thickness, limits.serviceCompression, limits.serviceTension);
     const strand = axis.strand ?? DEFAULT_PT_STRAND;
     const strands = Math.max(1, Math.round(axis.strandsPerTendon ?? 1));
     const Aps = axis.tendons * share * strands * strand.area;

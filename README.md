@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.14.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.15.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -34,7 +34,7 @@ Worker › Settings › Variables and Secrets
 
 ### Static upload
 
-แพ็กเกจ 0.14.0 ไม่มี `ucc-struct-static.zip` เพราะ environment ที่สร้างรุ่นนี้ติด HTTP 403 ระหว่างติดตั้ง dependency จึงไม่ฝัง static build เก่าจาก 0.13.0 ให้สับสน ให้ push source ขึ้น GitHub แล้วใช้ Cloudflare build; เมื่อ build ผ่านจึงค่อยดาวน์โหลด `dist` ไปทำ static upload หากต้องการ
+แพ็กเกจ 0.15.0 ไม่มี `ucc-struct-static.zip` เพราะ environment ที่สร้างรุ่นนี้ติด HTTP 403 ระหว่างติดตั้ง dependency จึงไม่ฝัง static build เก่าให้สับสน ให้ push sourceขึ้น GitHub แล้วใช้ Cloudflare build; เมื่อ build ผ่านจึงค่อยดาวน์โหลด `dist` ไปทำ static upload หากต้องการ
 
 ## กู้บัญชีผู้ดูแลระบบ
 
@@ -59,7 +59,7 @@ Worker › Settings › Variables and Secrets
 - **Section Designer / Built-up I** ใช้ได้ทั้งหน้า Define › Frame Sections ของโมดูลอาคารและโมดูล General; คำนวณ A, centroid, I22/I33, J, S, Z และ Aw จากแผ่น แล้วส่ง Z/Aw เข้า AISC design โดย compactness, LTB, web slenderness และงานเชื่อมยังต้องยืนยันจากรายละเอียดจริง
 - **Portal / tapered / PEB / cellular** โมดูล General สร้าง portal frame, tapered portal แบบแบ่งช่วง stiffness, PEB หลายเฟรมพร้อม longitudinal ties/bracing และ cellular-beam frame; cellular web-post buckling/Vierendeel ใช้ data gate ตามกำลังจากวิธีที่ตรวจสอบแล้ว ไม่เดาค่า
 - **AISC 360-22 + จุดต่อ (Partial/Data-gated)** ตรวจ tension/compression buckling, H1, flexure/shear เมื่อ section qualification ครบ; เพิ่ม base-plate bearing/plate screen, bolt shear, fillet weld และ plate shear ส่วน anchor Chapter 17, block shear, bearing/tear-out, eccentric group และ prying ยังบล็อกจนมี geometry/capacity จริง
-- **Precast fabrication** รองรับแนวตัดอัตโนมัติหรือ manual cuts, ปริมาณแผ่น/คอนกรีต/แบบข้าง, casting-bed cycles/load, แบบหล่อแนวตั้งแบบ data-gated, handling factor และระบบรอยต่อ grouted sleeve-loop / welded plate / proprietary พร้อม demand-capacity status
+- **Precast fabrication + lifting/openings 0.15.0** รองรับแนวตัดอัตโนมัติหรือ manual cuts, ปริมาณแผ่น/คอนกรีต/แบบข้าง, casting-bed cycles/load, แบบหล่อแนวตั้งแบบ data-gated, ระบบรอยต่อ grouted sleeve-loop / welded plate / proprietary; เพิ่มจุดยกและสมดุลแรง/โมเมนต์กับ sling angle/imbalance/SWL ที่ผู้ใช้ยืนยัน พร้อมตรวจช่องเปิดและเหล็ก replacement รอบ jamb/header/sill
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
 - **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shearและกู้ member/shell force envelope ไปยัง design, และ P-Δ/P-δ แบบ iterative geometric stiffness
@@ -67,7 +67,7 @@ Worker › Settings › Variables and Secrets
 - **Concrete Design Phase 3** ตรวจความชะลูดเสาด้วย moment magnification ตาม ACI 318-19 6.6.4 หรือใช้ผล P-Δ ตาม ACI 6.7, ตรวจ drift และ stability coefficient θ ตาม มยผ. 1301/1302-61, ตรวจ strong column–weak beam, capacity-design shear และระยะปลอกเขตบานพับพลาสติก พร้อมรายการคำนวณ Input → equation → substituted values → result → criteria สำหรับทุกชิ้นส่วน
 - **File Connectivity Phase 4** อ่าน/เขียน SAFE `.f2k`/`.$sf` โดยตรง ครอบคลุม point, line, slab shell, restraint, point spring, load pattern/case, point/surface/line load และ load combination; สร้างชุด benchmark สำหรับเปิดเทียบใน SAP2000, ETABS, midas และ SAFE พร้อมค่าอ้างอิง/เกณฑ์คลาดเคลื่อน
 - **Verification Phase 5** ตรวจเทียบคำตอบทฤษฎีคานต่อเนื่อง portal frame, modal ของ shear building, แผ่น Timoshenko/Mindlin และ AISC P-Δ พร้อมแสดง % difference, เกณฑ์ผ่านรายกรณี และ Verification Manual PDF ใน Help; ผล SAP2000/ETABS/midas/SAFE ยังเป็น pending จนกว่าจะได้ผลจากโปรแกรมจริง
-- **PT Slab Design 0.9.0** กำหนด strand/จำนวนเส้น/jacking และดึงปลายเดียวหรือสองปลาย คำนวณ friction–wobble–anchor set–long-term loss ตามความยาว แยก PT-Transfer/PT-Final แล้วตรวจ stress, strength, bonded reinforcement, punching, balanced load และ long-term deflection ราย design strip พร้อมขั้นตอนคำนวณและ tendon-plan DXF
+- **PT Slab + PT Beam Design 0.15.0** PT slab กำหนด strand/จำนวนเส้น/jacking และดึงปลายเดียวหรือสองปลาย คำนวณ friction–wobble–anchor set–long-term loss ตามความยาว แยก PT-Transfer/PT-Final แล้วตรวจ stress, strength, bonded reinforcement, punching, balanced load และ long-term deflection ราย design strip พร้อมขั้นตอนคำนวณและ tendon-plan DXF; เพิ่ม standalone PT beam ช่วงเดียวสำหรับ transfer/service stress, flexural strength, bonded steel และ data-gated PT shear check
 - **Foundation Feedback** ใช้ service/strength reactions ออกแบบ pile cap 1–9 ต้น แล้วแทน fixed support ด้วย six-DOF pile-group spring เพื่อวิเคราะห์อาคารซ้ำ; เพิ่มตัวช่วยกฎกระทรวงฐานราก พ.ศ. 2566 สำหรับ allowable bearing/pile resistance และบังคับระยะเข็มกลุ่มอย่างน้อย 3D ตามข้อ 21; ค่า allowable และ pile stiffness ยังเป็นข้อมูลที่วิศวกรต้องยืนยันจากข้อมูลปฐพี/ผลทดสอบ
 - **โมเดล** กริดและชั้นอิสระ วาดคาน เสา พื้น จุดรองรับ Fixed / Pinned / Roller / กำหนดเอง คานลดระดับ (rigid offset) คานหงาย ปลดแรง เสาบนคาน บันได สีชิ้นส่วน กลุ่มออกแบบ (mark); คลิกขวายกเลิกคำสั่งวาด คลุมเลือกแบบ Window/Crossing และสร้าง Member เอียง/เยื้องจากพิกัด Global X/Y/Z ได้
 - **วัสดุและหน้าตัดราย Member** เพิ่มวัสดุและหน้าตัดได้หลายรายการ แล้ว Assign ให้ Member ที่เลือกทีละชิ้นหรือทั้งชุด; Member ใหม่เลือก material/section ก่อนสร้างได้
@@ -128,7 +128,7 @@ Worker › Settings › Variables and Secrets
 
 ### ยังไม่มี
 
-การเลือก drift limit อัตโนมัติตาม Risk Category/องค์ประกอบไม่ใช่โครงสร้าง (ค่าเริ่มต้น 0.020h ต้องให้วิศวกรตรวจ), การจัดกลุ่ม strong-column/weak-beam แยกตามระนาบของกรอบ 3D, `.skp` และ `.dwg` (รูปแบบปิด ให้ใช้ DXF / IFC / PDF), การตรวจ prestress loss/service stress แบบเต็ม และการจัดการช่องเปิด/ขอบอิสระของ punching perimeter อัตโนมัติ
+การเลือก drift limit อัตโนมัติตาม Risk Category/องค์ประกอบไม่ใช่โครงสร้าง (ค่าเริ่มต้น 0.020h ต้องให้วิศวกรตรวจ), การจัดกลุ่ม strong-column/weak-beam แยกตามระนาบของกรอบ 3D, `.skp` และ `.dwg` (รูปแบบปิด ให้ใช้ DXF / IFC / PDF), PT beam secondary moments/anchorage-zone/camber/long-term deflection แบบเต็ม และการจัดการช่องเปิด/ขอบอิสระของ punching perimeter อัตโนมัติ
 
 ไฟล์ SAP2000 / ETABS / midas / CSiBridge / SAFE ที่ส่งออกอ่านกลับได้ผลตรงกัน (ทดสอบอัตโนมัติ) ชุด `packages/solver/benchmarks/connectivity` และ `packages/solver/benchmarks/verification` เตรียมไฟล์ ค่าคาดหมาย และ `actual-results-template.csv` สำหรับทดสอบเปิดในโปรแกรมจริง แต่ผลจากโปรแกรมจริงยังเป็น **pending — awaiting results from the real programs** และต้องกรอกหลังทดลองกับโปรแกรมและไลเซนส์ของผู้ใช้
 
@@ -145,7 +145,7 @@ wrangler.jsonc    ตั้งค่า Worker (build หน้าเว็บ�
 
 ```bash
 npm install
-npm test            # 115 tests
+npm test            # 157 tests
 npx wrangler dev    # http://localhost:8787 (build หน้าเว็บให้เอง)
 npm run dev         # เฉพาะหน้าเว็บ โหมดสาธิต
 ```
