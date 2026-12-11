@@ -1,9 +1,19 @@
 {
-  "name": "@udomstr/solver",
-  "version": "0.1.0",
-  "type": "module",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
-  "scripts": { "test": "vitest run" },
-  "devDependencies": { "vitest": "^2.1.0", "typescript": "^5.6.0" }
+  "name": "ucc-struct",
+  "private": true,
+  "version": "0.17.0",
+  "workspaces": [
+    "packages/solver",
+    "apps/web",
+    "apps/api"
+  ],
+  "scripts": {
+    "test": "npm run test -w @udomstr/solver",
+    "dev": "npm run dev -w @udomstr/web",
+    "build": "npm run build -w @udomstr/web",
+    "deploy": "npm run build && npx wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  }
 }
