@@ -933,8 +933,9 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
       </div>
 
       {showResults && <ResultsDock model={model} ready={!!a} layer={layer} display={display} axis={displacement} source={resultSource}
-        resultId={rid} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} playing={deformationPlaying} phase={animationPhase}
+        resultId={rid} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} reactionView={reactionView} playing={deformationPlaying} phase={animationPhase}
         onPlaying={setDeformationPlaying} onPhase={setAnimationPhase} onLabelDensity={setLabelDensity} onLayer={chooseLayer} onDisplay={(value) => chooseView(value)}
+        onReactionView={setReactionView}
         onAxis={(axis) => axis === 'beam' ? chooseView('beam-deflection') : chooseView(axis ? 'none' : 'deformed', axis)}
         onSource={(source) => {
           resultMemory.current[resultSource] = rid;

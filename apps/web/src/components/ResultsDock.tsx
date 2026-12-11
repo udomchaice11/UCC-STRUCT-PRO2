@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ForceKey, Model } from '@udomstr/solver';
-import type { Display, LabelDensity } from './Viewport';
+import { REACTION_COMPONENTS, type Display, type LabelDensity, type ReactionView } from './Viewport';
 
 export type ResultLayer = 'model' | 'loads' | 'force' | 'movement' | 'reaction' | 'design';
 export type DisplacementAxis = 'X' | 'Y' | 'Z';
@@ -21,14 +21,19 @@ const forces: { id: ForceKey | 'stress' | 'M11' | 'M22' | 'Mmax'; title: string 
   { id: 'M11', title: 'Shell contour M11' }, { id: 'M22', title: 'Shell contour M22' }, { id: 'Mmax', title: 'Shell contour Mmax' },
 ];
 
-export default function ResultsDock({ model, ready, layer, display, axis, source, resultId, scale, showValues, labelDensity, playing = false, phase = 1, onLayer, onDisplay, onAxis, onSource, onResult, onScale, onValues, onLabelDensity, onPlaying, onPhase }: {
+export default function ResultsDock({ model, ready, layer, display, axis, source, resultId, scale, showValues, labelDensity, reactionView, playing = false, phase = 1, onLayer, onDisplay, onAxis, onSource, onResult, onScale, onValues, onLabelDensity, onReactionView, onPlaying, onPhase }: {
   model: Model; ready: boolean; layer: ResultLayer; display: Display; axis?: DisplacementAxis; source: ResultSource;
-  resultId: string; scale: number; showValues: boolean; labelDensity: LabelDensity; playing?: boolean; phase?: number;
+  resultId: string; scale: number; showValues: boolean; labelDensity: LabelDensity; reactionView?: ReactionView; playing?: boolean; phase?: number;
   onLayer: (layer: ResultLayer) => void; onDisplay: (display: Display) => void; onAxis: (axis?: DisplacementAxis | 'beam') => void;
   onSource: (source: ResultSource) => void; onResult: (id: string) => void; onScale: (scale: number) => void; onValues: () => void; onLabelDensity: (density: LabelDensity) => void;
-  onPlaying?: (playing: boolean) => void; onPhase?: (phase: number) => void;
+  onReactionView?: (view: ReactionView) => void; onPlaying?: (playing: boolean) => void; onPhase?: (phase: number) => void;
 }) {
   const options = source === 'case' ? model.cases : model.combos;
+  const resultIndex = Math.max(0, options.findIndex((item) => item.id === resultId));
+  const stepResult = (delta: number) => {
+    if (!options.length) return;
+    onResult(options[(resultIndex + delta + options.length) % options.length].id);
+  };
   const dockRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const dock = dockRef.current;
@@ -52,9 +57,11 @@ export default function ResultsDock({ model, ready, layer, display, axis, source
         {layer !== 'design' && <div className="results-dock__source" role="group" aria-label="แหล่งผลวิเคราะห์">
           <button type="button" aria-pressed={source === 'case'} disabled={!model.cases.length} onClick={() => onSource('case')}>Load Case</button>
           <button type="button" aria-pressed={source === 'combo'} disabled={!model.combos.length} onClick={() => onSource('combo')}>Load Combination</button>
+          <button type="button" aria-label="ผลก่อนหน้า" title="ผลก่อนหน้า" disabled={options.length < 2} onClick={() => stepResult(-1)}>‹</button>
           <select className="tb-select" aria-label={source === 'case' ? 'เลือก Load Case' : 'เลือก Load Combination'} value={resultId} onChange={(event) => onResult(event.target.value)}>
             {options.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}
           </select>
+          <button type="button" aria-label="ผลถัดไป" title="ผลถัดไป" disabled={options.length < 2} onClick={() => stepResult(1)}>›</button>
         </div>}
         {layer === 'force' && <>
           <select className="tb-select" aria-label="ชนิดแรงภายใน" value={display} onChange={(event) => onDisplay(event.target.value as Display)}>
@@ -76,6 +83,16 @@ export default function ResultsDock({ model, ready, layer, display, axis, source
               <input type="range" aria-label="deformation step" min={-1} max={1} step={0.02} value={phase} onChange={(event) => { onPlaying?.(false); onPhase?.(Number(event.target.value)); }} />
             </label>
           </>}
+        </>}
+        {layer === 'reaction' && reactionView && <>
+          <select className="tb-select" aria-label="องค์ประกอบแรงปฏิกิริยา" value={reactionView.component} onChange={(event) => onReactionView?.({ ...reactionView, component: Number(event.target.value) })}>
+            {REACTION_COMPONENTS.map((component, index) => <option key={component} value={index}>{component} · Global {component.slice(1)}</option>)}
+          </select>
+          <div className="results-dock__source" role="group" aria-label="รูปแบบแรงปฏิกิริยา">
+            <button type="button" aria-pressed={reactionView.mode === 'color'} onClick={() => onReactionView?.({ ...reactionView, mode: 'color' })}>สีตามขนาด</button>
+            <button type="button" aria-pressed={reactionView.mode === 'bars'} onClick={() => onReactionView?.({ ...reactionView, mode: 'bars' })}>แถบเปรียบเทียบ</button>
+          </div>
+          <span className="mute">คลิกจุดรองรับเพื่อดู FX–MZ ของ {resultId}</span>
         </>}
         {((layer === 'force' && display !== 'stress') || layer === 'movement') && <label className="results-dock__scale">
           ขยายภาพ <input type="range" aria-label="ขนาดไดอะแกรม" min={0.2} max={4} step={0.1} value={scale} onChange={(event) => onScale(Number(event.target.value))} />

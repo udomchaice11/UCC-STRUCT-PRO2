@@ -53,7 +53,7 @@ export default function Inspector({ model, result, design, selected, onSelect, u
     return (
       <>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ fontSize: 16 }}>{nodes.length === 1 ? <span className="num" style={{ fontFamily: 'var(--mono)' }}>Joint {nodes[0].id}</span> : `เลือก ${nodes.length} จุดต่อ`}</h2>
+          <h2 style={{ fontSize: 16 }}>{nodes.length === 1 ? <span className="num" style={{ fontFamily: 'var(--mono)' }}>Joint {nodes[0].id} · {result.id}</span> : `เลือก ${nodes.length} จุดต่อ · ${result.id}`}</h2>
           <button className="icon-btn" onClick={() => onSelectNodes?.([])} aria-label="ยกเลิกการเลือก"><X size={16} /></button>
         </div>
         <p className="dim" style={{ margin: 0, fontSize: 13 }}>ตั้งจุดรองรับได้ที่ Assign › จุดรองรับ</p>
@@ -136,7 +136,7 @@ export default function Inspector({ model, result, design, selected, onSelect, u
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
         <div>
-          <h2 className="num" style={{ fontSize: 15, fontFamily: 'var(--mono)' }}>{mem.name ?? mem.id}</h2>
+          <h2 className="num" style={{ fontSize: 15, fontFamily: 'var(--mono)' }}>{mem.name ?? mem.id} · {result.id}</h2>
           {mem.name && <span className="dim num">{mem.id} · </span>}
           <span className="mute" style={{ fontSize: 13 }}>{mem.kind === 'column' ? 'เสา' : mem.upturn ? 'คานหงาย' : mem.offset ? `คานลดระดับ ${fmt(-(mem.offset.i?.[2] ?? 0) * 100, 0)} cm` : 'คาน'} · {sec.name} · L = <span className="num">{fmt(st.L, 2)}</span> m{(bd?.mark || cd?.mark) && <> · mark <strong>{bd?.mark ?? cd?.mark}</strong></>}</span>
           {rel && <div style={{ fontSize: 12.5, color: 'var(--warn)' }}>ปลดแรง {rel}</div>}

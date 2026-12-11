@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.15.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.16.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -53,6 +53,8 @@ Worker › Settings › Variables and Secrets
 `ADMIN_PASSWORD` ใช้ตั้งรหัสตอนสร้างบัญชีครั้งแรก การเปลี่ยน Secret นี้ไม่ได้เปลี่ยนรหัสของบัญชีที่สร้างไว้แล้ว
 
 ## มีอะไรบ้าง
+
+- **ETABS-style result review 0.16.0** คลิกคาน/เสาแล้วดูแรงภายในของ Load Case หรือ Load Combination ที่เลือก, เลื่อนผลก่อนหน้า/ถัดไป, คลิก joint เพื่อดู displacement และ reaction FX–MZ และเลือกแสดง reaction เป็นสีหรือแถบเปรียบเทียบได้ทั้งโหมดอาคารและ General / SAP-style
 
 - **Wind Engine 0.13.0** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีพลศาสตร์คำนวณ Cg ตามบท 3 และ CL′/FL/RL, CT′/FT/RT, nW/nT, across-wind acceleration และการรวมผลบท 4.5 ตามสมการ (4-1)–(4-21); code design และ CFD D3Q19 หมุนได้ทุก 15° ส่วน CFD ยังเป็น reference cross-check และรูปทรงหลังคา/อาคารขั้นบันไดยังใช้ aerodynamic envelope โดยประมาณ
 - **Data-gated underground helpers** lift pit, ถังใต้ดิน และกำแพงกันดินไม่เดา Ka/γsoil/surcharge/ระดับน้ำอีกต่อไป; geometry สร้างได้ แต่แรงดิน/น้ำจะถูกบล็อกและเตือนจนผู้ใช้กรอกค่าจากโครงการ

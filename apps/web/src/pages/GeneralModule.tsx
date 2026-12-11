@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   analyze, defaultGeneralStructure, designBasePlate, designCellularBeam, designSteelConnection, designSteelMembers, generateGeneralStructure,
   type BasePlateInput, type ConnectionKind, type GeneralStructureInput, type GeneralStructurePreset, type SteelConnectionInput,
 } from '@udomstr/solver';
 import { ArrowLeft, Play } from 'lucide-react';
 import { NumField, SelectField } from '../components/Fields';
-import Viewport, { type Display } from '../components/Viewport';
+import Inspector from '../components/Inspector';
+import ResultsDock, { type DisplacementAxis, type ResultLayer, type ResultSource } from '../components/ResultsDock';
+import Viewport, { type Display, type LabelDensity, type ReactionView } from '../components/Viewport';
 
 const presets: { v: GeneralStructurePreset; l: string }[] = [
   { v: 'portal-frame', l: 'Portal frame' }, { v: 'tapered-portal', l: 'Tapered portal frame' }, { v: 'peb', l: 'PEB multi-frame' }, { v: 'cellular-beam', l: 'Cellular beam frame' },
@@ -19,12 +21,25 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
   const [input, setInput] = useState<GeneralStructureInput>(defaultGeneralStructure);
   const [run, setRun] = useState(0);
   const [display, setDisplay] = useState<Display>('none');
+  const [layer, setLayer] = useState<ResultLayer>('model');
+  const [source, setSource] = useState<ResultSource>('combo');
+  const [resultId, setResultId] = useState('U3');
+  const [axis, setAxis] = useState<DisplacementAxis>();
+  const [scale, setScale] = useState(1);
+  const [showValues, setShowValues] = useState(true);
+  const [labelDensity, setLabelDensity] = useState<LabelDensity>('auto');
+  const [reactionView, setReactionView] = useState<ReactionView>({ component: 2, mode: 'color' });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
   const [cellVu, setCellVu] = useState(0);
   const [base, setBase] = useState<BasePlateInput>({ id: 'BP1', Pu: 800, Mx: 0, My: 0, Vu: 0, plateB: 0.45, plateN: 0.45, plateThickness: 0.025, columnB: 0.20, columnN: 0.20, fc: 24, Fy: 245 });
   const [conn, setConn] = useState<SteelConnectionInput>({ id: 'CONN1', kind: 'bearing-bolt-shear', demand: 100, boltCount: 4, boltDiameter: 20, boltShearPlanes: 1 });
   const model = useMemo(() => generateGeneralStructure(input), [input]);
   const result = useMemo(() => run ? analyze(model) : null, [model, run]);
-  const shown = result?.combos.U3 ?? result?.combos.U2 ?? result?.cases.DL ?? null;
+  const resultSource: ResultSource = !model.combos.length ? 'case' : !model.cases.length ? 'combo' : source;
+  const resultOptions = resultSource === 'case' ? model.cases : model.combos;
+  const shownId = resultOptions.find((item) => item.id === resultId)?.id ?? resultOptions[0]?.id ?? '';
+  const shown = (resultSource === 'case' ? result?.cases[shownId] : result?.combos[shownId]) ?? null;
   const steel = useMemo(() => result ? designSteelMembers(model, result) : [], [model, result]);
   const baseResult = useMemo(() => { try { return designBasePlate(base); } catch { return null; } }, [base]);
   const connectionResult = useMemo(() => designSteelConnection(conn), [conn]);
@@ -36,16 +51,47 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
   const setSec = <K extends keyof NonNullable<GeneralStructureInput['section']>>(key: K, value: NonNullable<GeneralStructureInput['section']>[K]) => setInput((current) => ({ ...current, section: { ...current.section!, [key]: value } }));
   const setBp = <K extends keyof BasePlateInput>(key: K, value: BasePlateInput[K]) => setBase((current) => ({ ...current, [key]: value }));
   const setCn = <K extends keyof SteelConnectionInput>(key: K, value: SteelConnectionInput[K]) => setConn((current) => ({ ...current, [key]: value }));
+  const chooseLayer = (next: ResultLayer) => {
+    setLayer(next);
+    setAxis(undefined);
+    setDisplay(next === 'force' ? 'M3' : next === 'movement' ? 'beam-deflection' : 'none');
+  };
+  const pickMember = (id: string | null, additive: boolean) => {
+    if (!id) { if (!additive) { setSelected([]); setSelectedNodes([]); } return; }
+    if (!additive) setSelectedNodes([]);
+    setSelected((current) => additive ? (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) : [id]);
+  };
+  const pickNode = (id: string, additive: boolean) => {
+    if (!additive) setSelected([]);
+    setSelectedNodes((current) => additive ? (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) : [id]);
+  };
+  useEffect(() => {
+    const members = new Set(model.members.map((member) => member.id));
+    const nodes = new Set(model.nodes.map((node) => node.id));
+    setSelected((current) => current.filter((id) => members.has(id)));
+    setSelectedNodes((current) => current.filter((id) => nodes.has(id)));
+  }, [model]);
   const portal = ['portal-frame', 'tapered-portal', 'peb'].includes(input.preset);
-  return <main style={{ minHeight: '100vh', display: 'grid', gridTemplateRows: 'auto 1fr', background: 'var(--bg)' }}>
+  return <main style={{ minHeight: '100vh', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr)', background: 'var(--bg)' }}>
     <header style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid var(--line)', background: 'var(--panel-solid)' }}>
       <button className="btn" onClick={onBack}><ArrowLeft size={16} />กลับ</button><strong>UCC STRUCT · General / SAP-style</strong>
       <span className="chip ok">solver เดียวกับโหมดอาคาร</span><span style={{ flex: 1 }} />
-      <select className="tb-select" value={display} onChange={(e) => setDisplay(e.target.value as Display)} disabled={!result}>
+      <select className="tb-select" value={display} onChange={(e) => {
+        const next = e.target.value as Display;
+        setDisplay(next);
+        setAxis(undefined);
+        setLayer(next === 'none' ? 'model' : next === 'deformed' || next === 'beam-deflection' ? 'movement' : 'force');
+      }} disabled={!result}>
         <option value="none">โมเดล</option><option value="deformed">Deformed · สีตามขนาด</option><option value="N">Axial N</option><option value="V2">Shear V2</option><option value="M3">Moment M3</option><option value="T">Torsion T</option>
       </select>
-      <button className="btn btn-primary" onClick={() => { setRun((value) => value + 1); setDisplay('deformed'); }}><Play size={16} />Run</button>
+      <button className="btn btn-primary" onClick={() => { setRun((value) => value + 1); setLayer('movement'); setAxis(undefined); setDisplay('deformed'); }}><Play size={16} />Run</button>
     </header>
+    <ResultsDock model={model} ready={!!result} layer={layer} display={display} axis={axis} source={resultSource} resultId={shownId}
+      scale={scale} showValues={showValues} labelDensity={labelDensity} reactionView={reactionView}
+      onLayer={chooseLayer} onDisplay={(next) => { setLayer('force'); setAxis(undefined); setDisplay(next); }}
+      onAxis={(next) => { setLayer('movement'); setAxis(next === 'beam' || next == null ? undefined : next); setDisplay(next === 'beam' ? 'beam-deflection' : next ? 'none' : 'deformed'); }}
+      onSource={(next) => { setSource(next); setResultId((next === 'case' ? model.cases : model.combos)[0]?.id ?? ''); }}
+      onResult={setResultId} onScale={setScale} onValues={() => setShowValues((value) => !value)} onLabelDensity={setLabelDensity} onReactionView={setReactionView} />
     <section style={{ display: 'grid', gridTemplateColumns: 'minmax(330px,430px) 1fr', minHeight: 0 }}>
       <aside style={{ padding: 16, borderRight: '1px solid var(--line)', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <SelectField<GeneralStructurePreset> label="Template" value={input.preset} onChange={(value) => set('preset', value)} options={presets} />
@@ -112,7 +158,14 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
         </div>
         <p className="warn" style={{ margin: 0 }}>Section Designer ปลด flexure/shear ได้เมื่อกรอก geometry และยืนยัน compactness/LTB/web จริงแล้ว จุดต่อที่ต้องใช้ edge distance, block shear, eccentric group, prying หรือ anchor breakout จะคง blocked จนมีข้อมูลโครงการ</p>
       </aside>
-      <div style={{ position: 'relative', minWidth: 0 }}><Viewport model={model} result={shown} display={display} opts={{ extrude: false, shrink: false, grid: true, stories: false, axes: true, slabs: false, memberLabels: true, slabLoadPaths: false, forceValues: true }} /></div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 340px', minWidth: 0, minHeight: 0 }}>
+        <div style={{ position: 'relative', minWidth: 0, minHeight: 0 }}><Viewport model={model} result={shown} display={display} scale={scale} selected={selected} selectedNodes={selectedNodes} labelDensity={labelDensity}
+          reactionView={layer === 'reaction' ? reactionView : undefined} displacement={display === 'none' ? axis : undefined} onSelect={pickMember} onSelectNode={pickNode}
+          opts={{ extrude: false, shrink: false, grid: true, stories: false, axes: true, slabs: false, memberLabels: true, slabLoadPaths: false, forceValues: showValues }} /></div>
+        <aside className="sidepanel" aria-label="ผลชิ้นส่วนและจุดต่อ" style={{ width: 340 }}>
+          <Inspector model={model} result={shown} design={null} selected={selected} onSelect={setSelected} selectedNodes={selectedNodes} onSelectNodes={setSelectedNodes} />
+        </aside>
+      </div>
     </section>
   </main>;
 }
