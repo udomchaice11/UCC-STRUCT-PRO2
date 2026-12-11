@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { ForceKey, Model } from '@udomstr/solver';
+import type { ForceKey, LoadResult, Model } from '@udomstr/solver';
 import { REACTION_COMPONENTS, type Display, type LabelDensity, type ReactionView } from './Viewport';
+import { fmt } from '../lib/format';
+import { UNIT_SYS, type UnitSys } from '../lib/units';
 
 export type ResultLayer = 'model' | 'loads' | 'force' | 'movement' | 'reaction' | 'design';
 export type DisplacementAxis = 'X' | 'Y' | 'Z';
@@ -21,9 +23,9 @@ const forces: { id: ForceKey | 'stress' | 'M11' | 'M22' | 'Mmax'; title: string 
   { id: 'M11', title: 'Shell contour M11' }, { id: 'M22', title: 'Shell contour M22' }, { id: 'Mmax', title: 'Shell contour Mmax' },
 ];
 
-export default function ResultsDock({ model, ready, layer, display, axis, source, resultId, scale, showValues, labelDensity, reactionView, playing = false, phase = 1, onLayer, onDisplay, onAxis, onSource, onResult, onScale, onValues, onLabelDensity, onReactionView, onPlaying, onPhase }: {
+export default function ResultsDock({ model, ready, layer, display, axis, source, resultId, result, units = 'kN', scale, showValues, labelDensity, reactionView, playing = false, phase = 1, onLayer, onDisplay, onAxis, onSource, onResult, onScale, onValues, onLabelDensity, onReactionView, onPlaying, onPhase }: {
   model: Model; ready: boolean; layer: ResultLayer; display: Display; axis?: DisplacementAxis; source: ResultSource;
-  resultId: string; scale: number; showValues: boolean; labelDensity: LabelDensity; reactionView?: ReactionView; playing?: boolean; phase?: number;
+  resultId: string; result?: LoadResult | null; units?: UnitSys; scale: number; showValues: boolean; labelDensity: LabelDensity; reactionView?: ReactionView; playing?: boolean; phase?: number;
   onLayer: (layer: ResultLayer) => void; onDisplay: (display: Display) => void; onAxis: (axis?: DisplacementAxis | 'beam') => void;
   onSource: (source: ResultSource) => void; onResult: (id: string) => void; onScale: (scale: number) => void; onValues: () => void; onLabelDensity: (density: LabelDensity) => void;
   onReactionView?: (view: ReactionView) => void; onPlaying?: (playing: boolean) => void; onPhase?: (phase: number) => void;
@@ -35,6 +37,7 @@ export default function ResultsDock({ model, ready, layer, display, axis, source
     onResult(options[(resultIndex + delta + options.length) % options.length].id);
   };
   const dockRef = useRef<HTMLElement>(null);
+  const U = UNIT_SYS[units];
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const shell = dock?.parentElement;
@@ -107,5 +110,17 @@ export default function ResultsDock({ model, ready, layer, display, axis, source
         </select>
       </label>
     </div>
+    {layer === 'reaction' && result && <details className="reaction-table-wrap">
+      <summary>ตาราง Reaction ทุกจุดรองรับ · {source === 'case' ? 'Load Case' : 'Load Combination'} {result.id} ({model.supports.length} จุด)</summary>
+      <div className="reaction-table-scroll">
+        <table className="table reaction-table">
+          <thead><tr><th>ประเภท</th><th>กรณี</th><th>Joint</th><th className="r">FX · {U.F}</th><th className="r">FY · {U.F}</th><th className="r">FZ · {U.F}</th><th className="r">MX · {U.M}</th><th className="r">MY · {U.M}</th><th className="r">MZ · {U.M}</th></tr></thead>
+          <tbody>{model.supports.map((support) => {
+            const values = result.reactions[support.node] ?? [0, 0, 0, 0, 0, 0];
+            return <tr key={support.node}><td>{source === 'case' ? 'Case' : 'Combination'}</td><td className="num">{result.id}</td><td className="num">{support.node}</td>{values.slice(0, 6).map((value, index) => <td className="r num" key={index}>{fmt(value * U.f, U.d)}</td>)}</tr>;
+          })}</tbody>
+        </table>
+      </div>
+    </details>}
   </section>;
 }

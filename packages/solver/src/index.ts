@@ -15,7 +15,7 @@ export {
 export { validPtProfile } from './ptProfile';
 export * from './types';
 export { analyze, combine, ModelError } from './analyze';
-export { memberStations, memberExtreme, memberStress, type Stations, type ForceKey } from './diagram';
+export { memberStations, memberForceAt, memberExtreme, memberStress, type Stations, type ForceKey, type MemberForcePoint } from './diagram';
 export { generateBuilding, defaultBuilding, emptyBuilding, normalizeParams, rectSection, sectionName, type BuildingParams, type SlabType } from './generate';
 export { applyBuildingTemplates, defaultBuildingTemplates, type BuildingTemplateOptions, type RoofPreset, type TrussPreset } from './buildingTemplates';
 export { generateGeneralStructure, defaultGeneralStructure, defaultBuiltUpSection, type GeneralStructureInput, type GeneralStructurePreset } from './generalStructures';
@@ -27,6 +27,7 @@ export {
   type SteelConnectionInput, type SteelConnectionResult,
 } from './steelSections';
 export { applyOps, autoGroups, floorModel, splitMember, memberLength, stairLoads, type Op, type ReleaseDof } from './ops';
+export { suggestMemberNames, type MemberNameStrategy, type MemberNameSuggestion } from './naming';
 export {
   designAll, designBeam, designColumn, designSlab, designFooting, flexureAs, phiMn, interaction, mCapacity, chooseBars, beta1, CONCRETE_DESIGN_CODES,
   designBeamSection, designColumnSection, designFootingSection, beamDemands, columnDemands,

@@ -4,7 +4,7 @@ import { stairLoads, type Fix6, type Op, type ReleaseDof } from '@udomstr/solver
 import { fmt } from '../lib/format';
 import { NumField, Seg, Toggle } from './Fields';
 
-export type DialogKind = 'divide' | 'mesh' | 'release' | 'section' | 'columnOnBeam' | 'stair' | 'group' | 'drop' | 'color' | 'lineLoad' | 'designGroup' | 'support';
+export type DialogKind = 'divide' | 'mesh' | 'release' | 'section' | 'columnOnBeam' | 'stair' | 'group' | 'drop' | 'columnOffset' | 'color' | 'lineLoad' | 'designGroup' | 'support';
 
 const FIX_PRESETS: { id: string; label: string; fix: Fix6 | null; note: string }[] = [
   { id: 'fixed', label: 'ยึดแน่น Fixed', fix: [true, true, true, true, true, true], note: 'Ux Uy Uz Rx Ry Rz' },
@@ -56,6 +56,7 @@ export default function OpDialog({ kind, selected, defaults, cases = [], designN
   const [w, setW] = useState(5);
   const nextMark = (p: string) => { let k = 1; while (designNames.includes(`${p}${k}`)) k++; return `${p}${k}`; };
   const [mark, setMark] = useState(nextMark(markPrefix));
+  const [columnAlignment, setColumnAlignment] = useState<'center' | 'x+' | 'x-' | 'y+' | 'y-' | 'x+y+' | 'x+y-' | 'x-y+' | 'x-y-'>('center');
 
   switch (kind) {
     case 'divide':
@@ -121,6 +122,21 @@ export default function OpDialog({ kind, selected, defaults, cases = [], designN
         <Shell title="คานลดระดับ" sub={`${count} · แนวแกนคานต่ำกว่าระดับพื้น ต่อกับเสาด้วย rigid link`} onClose={onClose} onOk={() => onApply({ op: 'drop', members: selected, dz })}>
           <NumField label="ลดระดับลง (0 = ยกเลิก)" unit="m" value={dz} min={0} max={3} onChange={setDz} />
           <p className="dim" style={{ margin: 0, fontSize: 12.5 }}>ใช้กับห้องน้ำ ระเบียง หรือพื้นต่างระดับ คานจะรับโมเมนต์เพิ่มจากระยะเยื้อง ส่งออก SAP2000 / midas เป็น end offset</p>
+        </Shell>
+      );
+    case 'columnOffset':
+      return (
+        <Shell title="เสาเยื้องเมื่อเสาลดขนาด" sub={`${count} · จัดหน้าของเสาชั้นบนให้ตรงกับเสาต้นใหญ่ด้านล่าง`} onClose={onClose} onOk={() => onApply({ op: 'columnOffset', members: selected, alignment: columnAlignment })}>
+          <label className="field">แนวอ้างอิง Global
+            <select className="input" value={columnAlignment} onChange={(event) => setColumnAlignment(event.target.value as typeof columnAlignment)}>
+              <option value="center">กึ่งกลาง (ล้างระยะเยื้อง X/Y)</option>
+              <option value="x+">ชิดหน้า +X</option><option value="x-">ชิดหน้า −X</option>
+              <option value="y+">ชิดหน้า +Y</option><option value="y-">ชิดหน้า −Y</option>
+              <option value="x+y+">ชิดมุม +X / +Y</option><option value="x+y-">ชิดมุม +X / −Y</option>
+              <option value="x-y+">ชิดมุม −X / +Y</option><option value="x-y-">ชิดมุม −X / −Y</option>
+            </select>
+          </label>
+          <p className="dim" style={{ margin: 0, fontSize: 12.5 }}>โปรแกรมอ่านขนาดเสาด้านล่างที่ต่อกับ joint เดียวกัน แล้วคำนวณ e = (ขนาดล่าง − ขนาดบน) / 2 แยกแกน X/Y ให้อัตโนมัติ พร้อมสร้าง rigid links ในการวิเคราะห์</p>
         </Shell>
       );
     case 'color':

@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { X } from 'lucide-react';
-import { memberExtreme, memberHandCheck, memberStations, type DesignSummary, type ForceKey, type LoadResult, type Model } from '@udomstr/solver';
+import { memberExtreme, memberForceAt, memberHandCheck, memberStations, type DesignSummary, type ForceKey, type LoadResult, type Model } from '@udomstr/solver';
 import { supportName } from './opText';
 import { FORCE_LABEL, fmt, ratioText } from '../lib/format';
 import { UNIT_SYS, unitOf, type UnitSys } from '../lib/units';
 import { BeamElevation, BeamSection, ColumnSection, PMChart } from './RebarViews';
 
-function Spark({ values, color, label, unit }: { values: number[]; color: string; label: string; unit: string }) {
+function Spark({ values, color, label, unit, at, atValue }: { values: number[]; color: string; label: string; unit: string; at?: number; atValue?: number }) {
   const w = 240, h = 52;
   const mx = Math.max(...values.map(Math.abs), 1e-9);
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h / 2 - (v / mx) * (h / 2 - 4)}`);
@@ -17,6 +17,10 @@ function Spark({ values, color, label, unit }: { values: number[]; color: string
         <line x1="0" x2={w} y1={h / 2} y2={h / 2} stroke="var(--line2)" />
         <path d={`M0,${h / 2} L${pts.join(' L')} L${w},${h / 2} Z`} fill={color} opacity=".16" />
         <path d={`M${pts.join(' L')}`} fill="none" stroke={color} strokeWidth="1.6" />
+        {at != null && atValue != null && <>
+          <line x1={at * w} x2={at * w} y1="2" y2={h - 2} stroke="var(--ink)" strokeWidth="1" strokeDasharray="3 2" opacity=".65" />
+          <circle cx={at * w} cy={h / 2 - (atValue / mx) * (h / 2 - 4)} r="3.2" fill={color} stroke="var(--panel-solid)" strokeWidth="1.5" />
+        </>}
       </svg>
     </div>
   );
@@ -26,9 +30,10 @@ const STATUS_CHIP = { ok: ['ok', 'ผ่าน'], warn: ['warn', 'ตรวจ�
 
 const box = { display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 12, border: '1px solid var(--line)', background: 'var(--bg2)' } as const;
 
-export default function Inspector({ model, result, design, selected, onSelect, units = 'kN', selectedNodes = [], onSelectNodes, onDesign }: {
+export default function Inspector({ model, result, design, selected, onSelect, units = 'kN', selectedNodes = [], onSelectNodes, station, onDesign }: {
   model: Model; result: LoadResult | null; design: DesignSummary | null; selected: string[]; onSelect: (ids: string[]) => void; units?: UnitSys;
   selectedNodes?: string[]; onSelectNodes?: (ids: string[]) => void;
+  station?: { member: string; s: number } | null;
   /** Runs the design (shown when design results are not available yet) */
   onDesign?: () => void;
 }) {
@@ -127,6 +132,7 @@ export default function Inspector({ model, result, design, selected, onSelect, u
     );
   }
   const st = memberStations(model, result, mem.id, 21);
+  const exact = station && station.member === mem.id ? memberForceAt(model, result, mem.id, station.s) : null;
   const sec = model.sections.find((s) => s.id === mem.section)!;
   const keys: ForceKey[] = ['N', 'V2', 'V3', 'T', 'M2', 'M3'];
   const bd = design?.beams.find((b) => b.id === mem.id);
@@ -195,9 +201,17 @@ export default function Inspector({ model, result, design, selected, onSelect, u
         </div>
       )}
 
-      <Spark values={st.M3.map((v) => v * U.f)} color="#e8613c" label={`M3 · ${result.id}`} unit={U.M} />
-      <Spark values={st.V2.map((v) => v * U.f)} color="#2f7fe0" label={`V2 · ${result.id}`} unit={U.F} />
-      {mem.kind === 'column' && <Spark values={st.N.map((v) => v * U.f)} color="#6d4ae0" label={`N · ${result.id}`} unit={U.F} />}
+      {exact && <section style={box} aria-label="แรงภายใน ณ ตำแหน่งที่คลิก">
+        <strong>ตำแหน่งที่คลิก · {fmt(exact.s, 3)} m จากปลาย i ({fmt(exact.ratio * 100, 1)}% ของ L)</strong>
+        <table className="table"><thead><tr><th>แรง</th><th className="r">ค่า ณ station</th></tr></thead><tbody>
+          {keys.map((key) => <tr key={key}><td className="mute">{key} · {FORCE_LABEL[key]}</td><td className="r num">{fmt(exact[key] * U.f, U.d)} {unitOf(units, key)}</td></tr>)}
+        </tbody></table>
+      </section>}
+      <div className="force-spark-grid" aria-label={`กราฟแรงภายในหกองค์ประกอบ · ${result.id}`}>
+        {([
+          ['N', '#6d4ae0'], ['V2', '#2f7fe0'], ['V3', '#2fa3a0'], ['T', '#e2a52b'], ['M2', '#c2410c'], ['M3', '#e8613c'],
+        ] as [ForceKey, string][]).map(([key, color]) => <Spark key={key} values={st[key].map((value) => value * U.f)} color={color} label={`${key} · ${result.id}`} unit={unitOf(units, key)} at={exact?.ratio} atValue={exact ? exact[key] * U.f : undefined} />)}
+      </div>
       <table className="table">
         <thead><tr><th>{result.id}</th><th className="r">ต่ำสุด</th><th className="r">สูงสุด</th></tr></thead>
         <tbody>{keys.map((k) => { const e = memberExtreme(st, k); return <tr key={k}><td className="mute" title={FORCE_LABEL[k]}>{k} <span className="dim">{unitOf(units, k)}</span></td><td className="r num">{fmt(e.min * U.f, U.d)}</td><td className="r num">{fmt(e.max * U.f, U.d)}</td></tr>; })}</tbody>

@@ -41,7 +41,8 @@ export interface ViewportProps {
   scale?: number;
   selected?: string[];
   labelDensity?: LabelDensity;
-  onSelect?: (id: string | null, additive: boolean) => void;
+  /** Selected member and exact station (m from its flexible i-end) under the click. */
+  onSelect?: (id: string | null, additive: boolean, station?: number) => void;
   /** CAD-style drag selection: left-to-right window, right-to-left crossing. */
   onBoxSelect?: (ids: string[], additive: boolean) => void;
   view?: ViewPreset;
@@ -356,6 +357,7 @@ class Ctl {
       return [(v.x + 1) * 0.5 * rect.width, (1 - v.y) * 0.5 * rect.height, v.z] as const;
     };
     let best: string | null = null, bestD = 12;
+    let bestEnds: [[number, number, number], [number, number, number]] | null = null;
     for (const mem of m.members) {
       if (!this.visible(mem)) continue;
       const [a, b] = memberEnds(nodes.get(mem.i)!, nodes.get(mem.j)!, mem.offset);
@@ -366,9 +368,19 @@ class Ctl {
       const l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
       const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-      if (d < bestD) { bestD = d; best = mem.id; }
+      if (d < bestD) { bestD = d; best = mem.id; bestEnds = [a, b]; }
     }
-    this.props.onSelect(best, additive);
+    let station: number | undefined;
+    if (bestEnds) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1), this.camera);
+      const a = new THREE.Vector3(...bestEnds[0]), b = new THREE.Vector3(...bestEnds[1]);
+      const onRay = new THREE.Vector3(), onMember = new THREE.Vector3();
+      ray.ray.distanceSqToSegment(a, b, onRay, onMember);
+      const d = b.clone().sub(a), l2 = d.lengthSq();
+      station = l2 > 0 ? Math.max(0, Math.min(1, onMember.clone().sub(a).dot(d) / l2)) * Math.sqrt(l2) : 0;
+    }
+    this.props.onSelect(best, additive, station);
   };
 
   resize() {

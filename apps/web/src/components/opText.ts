@@ -14,12 +14,14 @@ export function supportName(f: readonly boolean[]): string {
 export function opText(o: Op): string {
   switch (o.op) {
     case 'cfdWind': return o.value ? `กำหนดแรงลม CFD ${o.direction} (${o.value.input.speed} m/s)` : `ลบแรงลม CFD ${o.direction}`;
+    case 'codeWind': return o.value ? `กำหนดแรงลมตามมาตรฐาน ${o.caseId}` : `ลบแรงลมตามมาตรฐาน ${o.caseId}`;
     case 'foundation': return `กำหนดฐานราก ${o.node}`;
     case 'massSource': return 'กำหนด Mass Source';
     case 'ptLayout': return `กำหนดผัง PT ${o.slab}`;
     case 'assignFrameLoad': return `กำหนดโหลดคาน ${o.member} · ${o.case}`;
     case 'assignSlabLoad': return `กำหนดโหลดพื้น ${o.slab} · ${o.case}`;
     case 'memberName': return `ตั้งชื่อ ${o.member} เป็น ${o.name || 'ชื่อเดิม'}`;
+    case 'columnOffset': return `จัดแนวเสาลดขนาด ${o.members.length} ต้น · ${o.alignment}`;
     case 'loadCase': return `กำหนดกรณีโหลด ${o.value.id}`;
     case 'loadCombo': return `กำหนดชุดโหลด ${o.value.id}`;
     case 'divide': return `แบ่ง ${o.members.length} ชิ้นเป็น ${o.n} ส่วน: ${o.members.slice(0, 4).join(', ')}${o.members.length > 4 ? ' …' : ''}`;

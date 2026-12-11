@@ -4,7 +4,7 @@ import {
   PanelRight, Pencil, Play, Ruler, Save, Scissors, Sparkles, Square, SquareDashed, SquareStack, Sun, Trash2, Undo2, Unlink, Upload, Wand2,
 } from 'lucide-react';
 import {
-  applyOps, autoMeshSlabs, CONCRETE_DESIGN_CODES, defaultBuilding, designAll, emptyBuilding, findBay, floorModel, generateBuilding, io, normalizeParams, panelEdgeLoads,
+  applyOps, autoMeshSlabs, CONCRETE_DESIGN_CODES, defaultBuilding, designAll, emptyBuilding, findBay, floorModel, generateBuilding, io, normalizeParams, panelEdgeLoads, suggestMemberNames,
   type BuildingParams, type ConcreteDesignCode, type DesignSummary, type Model, type Op, type Status,
 } from '@udomstr/solver';
 import { api, type Backend, type User } from '../api';
@@ -97,6 +97,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
   const [display, setDisplay] = useState<Display>('none');
   const [scale, setScale] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
+  const [pickedStation, setPickedStation] = useState<{ member: string; s: number } | null>(null);
   const [legend, setLegend] = useState<Legend | null>(null);
   const [vopts, setVopts] = useState<ViewOpts>(defaultViewOpts);
   const [ptTarget, setPtTarget] = useState('');
@@ -433,20 +434,23 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
     closeForm('modelCheck'); closeForm('runLog');
     openForm('memberLoads');
   };
-  const onPick = (id: string | null, additive: boolean) => {
+  const onPick = (id: string | null, additive: boolean, station?: number) => {
     if (id && display === 'design') setReviewTab('member');
     if (id && forms.includes('memberLoads') && appliedMode === 'frame' && full.members.some((item) => item.id === id && item.kind !== 'column')) setLoadTarget(id);
-    if (!id) { if (!additive) { setSelected([]); setSelNodes([]); } return; }
+    if (!id) { if (!additive) { setSelected([]); setSelNodes([]); setPickedStation(null); } return; }
+    setPickedStation(station == null ? null : { member: id, s: station });
     if (!additive) setSelNodes([]);
     setSelected((s) => (additive ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : [id]));
     setSide(true);
   };
   const onPickNode = (id: string, additive: boolean) => {
+    setPickedStation(null);
     if (!additive) setSelected([]);
     setSelNodes((s) => (additive ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : [id]));
     setSide(true);
   };
   const onBoxPick = (ids: string[], additive: boolean) => {
+    setPickedStation(null);
     setSelNodes([]);
     setSelected((current) => additive ? [...new Set([...current, ...ids])] : ids);
     if (ids.length) setSide(true);
@@ -607,6 +611,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
   };
   const selMembers = full.members.filter((m) => selected.includes(m.id));
   const selBeams = selMembers.filter((m) => m.kind !== 'column');
+  const selColumns = selMembers.filter((m) => m.kind === 'column');
   const firstSec = selMembers[0] ? full.sections.find((s) => s.id === selMembers[0].section)?.shape : undefined;
   const xy = runDim === 'XY';
   const none = !selected.length;
@@ -630,6 +635,12 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
   const toggleOpt = (k: keyof ViewOpts) => setVopts((o) => ({ ...o, [k]: !o[k] }));
   const upturnAll = selBeams.length > 0 && selBeams.every((m) => m.upturn);
   const byKind = (k: string) => full.members.filter((m) => m.kind === k).map((m) => m.id);
+  const applyAutomaticNames = (strategy: 'pattern' | 'force') => {
+    const suggestions = suggestMemberNames(full, strategy, strategy === 'force' ? result : undefined);
+    if (!suggestions.length) { setToast('ไม่พบคานสำหรับจัดชื่อ'); return; }
+    setOps((current) => [...current, ...suggestions.map((item): Op => ({ op: 'memberName', member: item.member, name: item.name }))]);
+    setToast(`จัดชื่อคาน ${suggestions.length} ชิ้นตาม${strategy === 'pattern' ? 'แนวและช่วงต่อเนื่อง' : `แรงของ ${result?.id ?? ''}`}แล้ว · ใช้ Undo ย้อนกลับทีละชื่อ`);
+  };
 
   const menus: Menu[] = [
     { label: 'File', items: [
@@ -746,6 +757,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
       { label: 'สร้างหน้าตัดจากขนาด…', run: () => setDialog('section'), disabled: none },
       { label: 'ปลดแรง Moment / Torsion (Releases)…', icon: <Unlink size={14} />, run: () => setDialog('release'), disabled: none },
       { label: 'คานลดระดับ (Insertion Offset)…', run: () => setDialog('drop'), disabled: !selBeams.length },
+      { label: 'เสาเยื้องเมื่อเสาลดขนาด…', run: () => setDialog('columnOffset'), disabled: !selColumns.length },
       { label: upturnAll ? 'ยกเลิกคานหงาย' : 'คานหงาย (Upturn)', icon: <FlipVertical size={14} />, run: () => addOp({ op: 'upturn', members: selBeams.map((m) => m.id), on: !upturnAll }), disabled: !selBeams.length },
       { label: 'เสาตั้งบนคาน…', run: () => setDialog('columnOnBeam'), disabled: selBeams.length !== 1 || selected.length !== 1 || xy },
       { sep: true },
@@ -763,6 +775,8 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
         setMemberName(member.name ?? '');
         openForm('memberName');
       } },
+      { label: 'จัดชื่อคานอัตโนมัติตามแนว / ช่วง', run: () => applyAutomaticNames('pattern') },
+      { label: `จัดชื่อคานอัตโนมัติตามแรง ${result?.id ?? ''}`, run: () => applyAutomaticNames('force'), disabled: !result },
       { label: 'เสนอแนวคานสำหรับใช้เบอร์เดียวกัน', disabled: selected.length !== 1 || selBeams.length !== 1, run: () => {
         const line = continuousBeamLine(full, selected[0]);
         if (line.length < 2) { setToast('ไม่พบคานต่อเนื่องแนวเดียวกันที่ใช้หน้าตัดและวัสดุเดียวกัน'); return; }
@@ -933,7 +947,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
       </div>
 
       {showResults && <ResultsDock model={model} ready={!!a} layer={layer} display={display} axis={displacement} source={resultSource}
-        resultId={rid} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} reactionView={reactionView} playing={deformationPlaying} phase={animationPhase}
+        resultId={rid} result={result} units={units} scale={scale} showValues={!!vopts.forceValues} labelDensity={labelDensity} reactionView={reactionView} playing={deformationPlaying} phase={animationPhase}
         onPlaying={setDeformationPlaying} onPhase={setAnimationPhase} onLabelDensity={setLabelDensity} onLayer={chooseLayer} onDisplay={(value) => chooseView(value)}
         onReactionView={setReactionView}
         onAxis={(axis) => axis === 'beam' ? chooseView('beam-deflection') : chooseView(axis ? 'none' : 'deformed', axis)}
@@ -959,6 +973,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
           <Tb icon={<Merge size={17} />} title="รวมคาน (เลือก 2 ชิ้น)" disabled={selected.length !== 2} onClick={() => addOp({ op: 'merge', a: selected[0], b: selected[1] })} />
           <Tb icon={<Unlink size={17} />} title="ปลดแรง" disabled={none} onClick={() => setDialog('release')} />
           <Tb icon={<SquareDashed size={17} />} title="คานลดระดับ" disabled={!selBeams.length} onClick={() => setDialog('drop')} />
+          <Tb icon={<SquareDashed size={17} />} title="เสาเยื้องเมื่อเสาลดขนาด" disabled={!selColumns.length} onClick={() => setDialog('columnOffset')} />
           <Tb icon={<FlipVertical size={17} />} title="คานหงาย" disabled={!selBeams.length} pressed={upturnAll} onClick={() => addOp({ op: 'upturn', members: selBeams.map((m) => m.id), on: !upturnAll })} />
           <Tb icon={<Footprints size={17} />} title="บันได" disabled={!selBeams.length} onClick={() => setDialog('stair')} />
           <Tb icon={<Eye size={17} />} title="สีชิ้นส่วน" disabled={none} onClick={() => setDialog('color')} />
@@ -1007,7 +1022,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
             {layer === 'design' && ds && <div className="design-review__body" hidden={reviewTab !== 'summary'}>
               <DesignPanel ds={ds} names={full.members} onPick={(ids) => { setSelected(ids); setSelNodes([]); setReviewTab('member'); }} onReport={() => setReport(true)} />
             </div>}
-            {(layer !== 'design' || !ds || reviewTab === 'member') && <Inspector model={model} result={result} design={ds} selected={selected} onSelect={setSelected} units={units} selectedNodes={selNodes} onSelectNodes={setSelNodes} onDesign={a ? startDesign : undefined} />}
+              {(layer !== 'design' || !ds || reviewTab === 'member') && <Inspector model={model} result={result} design={ds} selected={selected} onSelect={setSelected} units={units} selectedNodes={selNodes} onSelectNodes={setSelNodes} station={pickedStation} onDesign={a ? startDesign : undefined} />}
           </aside>
         )}
       </div>
@@ -1239,7 +1254,7 @@ export default function Workspace({ user, backend, projectId, onHome, theme, set
         {importInfo.warnings.length > 0 && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: 'var(--mute)' }}>{importInfo.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       </FloatWin>}
 
-      {dialog && <OpDialog kind={dialog} selected={dialog === 'support' ? supportTargets().nodes : dialog === 'stair' || dialog === 'drop' ? selBeams.map((m) => m.id) : selected} targetNote={dialog === 'support' ? supportTargets().note : undefined}
+      {dialog && <OpDialog kind={dialog} selected={dialog === 'support' ? supportTargets().nodes : dialog === 'stair' || dialog === 'drop' ? selBeams.map((m) => m.id) : dialog === 'columnOffset' ? selColumns.map((m) => m.id) : selected} targetNote={dialog === 'support' ? supportTargets().note : undefined}
         defaults={{ b: firstSec?.b ?? params.beam.b, h: firstSec?.h ?? params.beam.h, colB: params.column.b, colH: params.column.h }}
         cases={full.cases.map((c) => ({ id: c.id, name: c.name }))} designNames={(full.designGroups ?? []).map((g) => g.name)}
         markPrefix={selMembers.every((m) => m.kind === 'column') ? 'C' : 'B'} onClose={() => setDialog(null)} onApply={addOp} />}

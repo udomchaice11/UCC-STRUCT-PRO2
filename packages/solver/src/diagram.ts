@@ -22,6 +22,32 @@ export interface Stations {
 
 export type ForceKey = 'N' | 'V2' | 'V3' | 'T' | 'M2' | 'M3';
 
+export type MemberForcePoint = Record<ForceKey, number> & { s: number; ratio: number; L: number };
+
+/** Exact internal forces at a requested station measured from the flexible i-end. */
+export function memberForceAt(model: Model, res: LoadResult, memberId: string, station: number): MemberForcePoint {
+  const lk = lookup(model);
+  const m = lk.member.get(memberId);
+  if (!m) throw new Error(`member ${memberId} not found`);
+  const a = lk.node.get(m.i)!;
+  const b = lk.node.get(m.j)!;
+  const [pi, pj] = memberEnds(a, b, m.offset);
+  const { L } = memberAxes(pi, pj, m.angle ?? 0);
+  const F = res.end[memberId];
+  if (!F) throw new Error(`member ${memberId} has no result`);
+  const s = Math.max(0, Math.min(L, Number.isFinite(station) ? station : 0));
+  const { R: Rs, I } = segResultants(res.segs[memberId] ?? [], s);
+  return {
+    s, ratio: L > 0 ? s / L : 0, L,
+    N: -(F[0] + Rs[0]),
+    V2: -(F[1] + Rs[1]),
+    V3: -(F[2] + Rs[2]),
+    T: -(F[3] + Rs[3]),
+    M2: -(F[4] + s * F[2] + I[2]),
+    M3: -(F[5] - s * F[1] - I[1]),
+  };
+}
+
 /**
  * Internal forces along a member (sign convention: N tension +, M3 sagging +).
  * Deflection is the exact elastic curve: end displacements/rotations plus double integration of curvature.

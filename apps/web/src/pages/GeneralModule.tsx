@@ -30,6 +30,7 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
   const [labelDensity, setLabelDensity] = useState<LabelDensity>('auto');
   const [reactionView, setReactionView] = useState<ReactionView>({ component: 2, mode: 'color' });
   const [selected, setSelected] = useState<string[]>([]);
+  const [pickedStation, setPickedStation] = useState<{ member: string; s: number } | null>(null);
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
   const [cellVu, setCellVu] = useState(0);
   const [base, setBase] = useState<BasePlateInput>({ id: 'BP1', Pu: 800, Mx: 0, My: 0, Vu: 0, plateB: 0.45, plateN: 0.45, plateThickness: 0.025, columnB: 0.20, columnN: 0.20, fc: 24, Fy: 245 });
@@ -56,12 +57,14 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
     setAxis(undefined);
     setDisplay(next === 'force' ? 'M3' : next === 'movement' ? 'beam-deflection' : 'none');
   };
-  const pickMember = (id: string | null, additive: boolean) => {
-    if (!id) { if (!additive) { setSelected([]); setSelectedNodes([]); } return; }
+  const pickMember = (id: string | null, additive: boolean, station?: number) => {
+    if (!id) { if (!additive) { setSelected([]); setSelectedNodes([]); setPickedStation(null); } return; }
+    setPickedStation(station == null ? null : { member: id, s: station });
     if (!additive) setSelectedNodes([]);
     setSelected((current) => additive ? (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) : [id]);
   };
   const pickNode = (id: string, additive: boolean) => {
+    setPickedStation(null);
     if (!additive) setSelected([]);
     setSelectedNodes((current) => additive ? (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) : [id]);
   };
@@ -87,7 +90,7 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
       <button className="btn btn-primary" onClick={() => { setRun((value) => value + 1); setLayer('movement'); setAxis(undefined); setDisplay('deformed'); }}><Play size={16} />Run</button>
     </header>
     <ResultsDock model={model} ready={!!result} layer={layer} display={display} axis={axis} source={resultSource} resultId={shownId}
-      scale={scale} showValues={showValues} labelDensity={labelDensity} reactionView={reactionView}
+      result={shown} scale={scale} showValues={showValues} labelDensity={labelDensity} reactionView={reactionView}
       onLayer={chooseLayer} onDisplay={(next) => { setLayer('force'); setAxis(undefined); setDisplay(next); }}
       onAxis={(next) => { setLayer('movement'); setAxis(next === 'beam' || next == null ? undefined : next); setDisplay(next === 'beam' ? 'beam-deflection' : next ? 'none' : 'deformed'); }}
       onSource={(next) => { setSource(next); setResultId((next === 'case' ? model.cases : model.combos)[0]?.id ?? ''); }}
@@ -163,7 +166,7 @@ export default function GeneralModule({ onBack }: { onBack: () => void }) {
           reactionView={layer === 'reaction' ? reactionView : undefined} displacement={display === 'none' ? axis : undefined} onSelect={pickMember} onSelectNode={pickNode}
           opts={{ extrude: false, shrink: false, grid: true, stories: false, axes: true, slabs: false, memberLabels: true, slabLoadPaths: false, forceValues: showValues }} /></div>
         <aside className="sidepanel" aria-label="ผลชิ้นส่วนและจุดต่อ" style={{ width: 340 }}>
-          <Inspector model={model} result={shown} design={null} selected={selected} onSelect={setSelected} selectedNodes={selectedNodes} onSelectNodes={setSelectedNodes} />
+          <Inspector model={model} result={shown} design={null} selected={selected} onSelect={setSelected} selectedNodes={selectedNodes} onSelectNodes={setSelectedNodes} station={pickedStation} />
         </aside>
       </div>
     </section>

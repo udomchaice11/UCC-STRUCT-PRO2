@@ -39,6 +39,8 @@ export type Op =
   | { op: 'stair'; members: string[]; span: number; t: number; riser: number; tread: number; finish: number; ll: number }
   /** Dropped beam: centreline lowered dz (m) below its nodes, joined by rigid links. dz = 0 removes it. */
   | { op: 'drop'; members: string[]; dz: number }
+  /** Aligns a reduced upper column to one or two faces of the larger column below. */
+  | { op: 'columnOffset'; members: string[]; alignment: 'center' | 'x+' | 'x-' | 'y+' | 'y-' | 'x+y+' | 'x+y-' | 'x-y+' | 'x-y-' }
   /** Display colour; null clears it */
   | { op: 'color'; members: string[]; color: string | null }
   /** Members designed together with one layout (mark such as B1, C1). Empty list removes the group. */
@@ -440,6 +442,33 @@ export function applyOps(base: Model, ops: Op[]): { model: Model; warnings: stri
           mem.offset = o.dz ? { i: [0, 0, -o.dz], j: [0, 0, -o.dz] } : undefined;
         }
         break;
+      case 'columnOffset': {
+        const signs: Record<typeof o.alignment, [number, number]> = {
+          center: [0, 0], 'x+': [1, 0], 'x-': [-1, 0], 'y+': [0, 1], 'y-': [0, -1],
+          'x+y+': [1, 1], 'x+y-': [1, -1], 'x-y+': [-1, 1], 'x-y-': [-1, -1],
+        };
+        const [sx, sy] = signs[o.alignment];
+        const nodes = new Map(m.nodes.map((node) => [node.id, node]));
+        for (const id of o.members) {
+          const member = m.members.find((item) => item.id === id);
+          if (!member || member.kind !== 'column') { warnings.push(`เสาเยื้อง: ${id} ไม่ใช่เสา`); continue; }
+          const ni = nodes.get(member.i)!, nj = nodes.get(member.j)!;
+          const base = ni.z <= nj.z ? member.i : member.j;
+          const lower = m.members.find((item) => item.id !== member.id && item.kind === 'column' && (item.i === base || item.j === base)
+            && Math.min(nodes.get(item.i)!.z, nodes.get(item.j)!.z) < Math.min(ni.z, nj.z) - TOL);
+          const upperShape = m.sections.find((section) => section.id === member.section)?.shape;
+          const lowerShape = lower && m.sections.find((section) => section.id === lower.section)?.shape;
+          if (o.alignment !== 'center' && (!lower || !upperShape || !lowerShape)) { warnings.push(`เสาเยื้อง: ${id} ไม่พบเสาล่างหรือขนาดหน้าตัดสำหรับจัดแนวหน้า`); continue; }
+          const dx = sx * Math.max(0, ((lowerShape?.b ?? upperShape?.b ?? 0) - (upperShape?.b ?? 0)) / 2);
+          const dy = sy * Math.max(0, ((lowerShape?.h ?? upperShape?.h ?? 0) - (upperShape?.h ?? 0)) / 2);
+          const oi = member.offset?.i ?? [0, 0, 0], oj = member.offset?.j ?? [0, 0, 0];
+          const nextI: [number, number, number] = [dx, dy, oi[2]];
+          const nextJ: [number, number, number] = [dx, dy, oj[2]];
+          member.offset = [...nextI, ...nextJ].some((value) => Math.abs(value) > TOL) ? { i: nextI, j: nextJ } : undefined;
+          if (o.alignment !== 'center' && Math.abs(dx) < TOL && Math.abs(dy) < TOL) warnings.push(`เสาเยื้อง: ${id} ขนาดไม่ลดจากเสาด้านล่างในทิศที่เลือก`);
+        }
+        break;
+      }
       case 'color':
         for (const id of o.members) { const mem = m.members.find((x) => x.id === id); if (mem) mem.color = o.color ?? undefined; }
         break;
