@@ -1,0 +1,31 @@
+UCC STRUCT 0.14.0 — changed files
+
+ADDED
+- UCC_STRUCT_0.14.0_CHANGELOG.md — scope, worked examples, clause references, tests and status table
+- packages/solver/src/steelSections.ts — Section Designer, cellular beam, base plate and steel connection calculations
+- packages/solver/test/v014.test.ts — 8 new tests for steel systems and precast fabrication
+
+REMOVED
+- ucc-struct-static.zip — stale 0.13 static build; source package must be rebuilt after dependencies are available
+
+MODIFIED
+- README.md — version and feature/limitation summary
+- apps/web/src/components/Forms.tsx — Built-up I Section Designer in the building module
+- apps/web/src/pages/DesignModule.tsx — manual precast layout, casting/formwork and joint-system UI/results
+- apps/web/src/pages/GeneralModule.tsx — portal/tapered/PEB/cellular templates, Section Designer, base plate and connection tools
+- package.json — version 0.14.0
+- package-lock.json — root version 0.14.0
+- packages/solver/src/generalStructures.ts — new presets, built-up/taper section generation and 3D PEB load paths
+- packages/solver/src/index.ts — exports for new APIs
+- packages/solver/src/precast.ts — manual cuts, casting quantities/checks and joint data gates
+- packages/solver/src/steelDesign.ts — consume Section Designer Z/Aw and qualification flags
+- packages/solver/src/types.ts — built-up-I shape and steel design property schema
+
+VERIFICATION
+- Original 0.13.0 baseline: 142/142 tests passed
+- 0.14.0 full solver suite: 150/150 tests passed
+- Solver strict TypeScript check: passed
+- TypeScript/TSX syntax parse: 131/131 files passed
+- Separate deterministic worked checks: 6/6 passed
+- npm ci / official Vitest / Vite production build: not run because packagefeedproxy returned HTTP 403
+- Browser/WebGL/UI E2E: not tested in a real browser

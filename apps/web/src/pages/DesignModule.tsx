@@ -193,6 +193,7 @@ function Inputs({ m, set }: { m: DM; set: (m: DM) => void }) {
         <NumField label="grout แนวนอน" unit="m" value={i.jointH} min={0.01} max={0.05} onChange={(v) => up({ jointH: v })} />
       </div>
       <div className="field"><label htmlFor="w-st">ความสูงชั้น ล่างขึ้นบน (m)</label><input id="w-st" className="input num" defaultValue={i.storyHeights.join(', ')} onBlur={(e) => { const v = e.target.value.split(/[,\s]+/).map(Number).filter((x) => x > 0); if (v.length) up({ storyHeights: v, storyShear: v.map((_, k) => i.storyShear[k] ?? 0) }); }} /></div>
+      <div className="field"><label htmlFor="w-cuts">แนวตัดแผ่นจากต้นผนัง (m) · เว้นว่าง = จัด layout อัตโนมัติ · ต้องมี 0 และ L</label><input id="w-cuts" className="input num" defaultValue={i.manualCuts?.join(', ') ?? ''} placeholder="0, 2.8, 5.6, 8.4" onBlur={(e) => { const v = e.target.value.split(/[,\s]+/).map(Number).filter(Number.isFinite); up({ manualCuts: v.length ? v : undefined }); }} /></div>
       <div className="field"><label htmlFor="w-v">แรงเฉือนในระนาบต่อชั้น Vu ล่างขึ้นบน (kN)</label><input id="w-v" className="input num" defaultValue={i.storyShear.join(', ')} onBlur={(e) => { const v = e.target.value.split(/[,\s]+/).map(Number).filter((x) => x >= 0); up({ storyShear: i.storyHeights.map((_, k) => v[k] ?? 0) }); }} /></div>
       <span className="lbl">ช่องเปิด (ซ้ำทุกชั้น) · x จากต้นผนัง, กว้าง, ระดับขอบล่าง, สูง (m)</span>
       {i.openings.map((o, k) => (
@@ -211,11 +212,22 @@ function Inputs({ m, set }: { m: DM; set: (m: DM) => void }) {
         <SelectField label="เหล็กในปลอกต่อ" value={i.sleeveBar} options={[{ v: 16, l: 'DB16' }, { v: 20, l: 'DB20' }, { v: 25, l: 'DB25' }]} onChange={(v) => up({ sleeveBar: v })} />
         <NumField label="SWL หูยก/ตัว" unit="kN" value={i.liftSWL} min={5} max={200} onChange={(v) => up({ liftSWL: v })} />
         <NumField label="พิกัดเครน" unit="t" value={i.craneT} min={1} max={100} onChange={(v) => up({ craneT: v })} />
+        <NumField label="Handling factor" value={i.handlingFactor ?? 1.5} min={1} max={5} onChange={(v) => up({ handlingFactor: v })} />
         <NumField label="f'c แผ่น" unit="MPa" value={i.fc} min={20} max={80} onChange={(v) => up({ fc: v })} />
         <NumField label="f'c grout" unit="MPa" value={i.fcGrout} min={20} max={100} onChange={(v) => up({ fcGrout: v })} />
       </div>
       <SelectField label="fy" value={i.fy} options={STEEL_GRADES} onChange={(v) => up({ fy: v })} />
       <Toggle label="ผิวรอยต่อทำหยาบ 6 mm (μ = 1.0)" checked={i.roughened} onChange={(v) => up({ roughened: v })} />
+      <h4 style={{ margin: '6px 0 0' }}>แบบหล่อ / Casting bed</h4>
+      <SelectField<'horizontal' | 'vertical'> label="วิธีหล่อ" value={i.castingOrientation ?? 'horizontal'} options={[{ v: 'horizontal', l: 'หล่อราบบน casting bed' }, { v: 'vertical', l: 'หล่อแนวตั้งในแบบ' }]} onChange={(v) => up({ castingOrientation: v })} />
+      <div style={g2}>
+        <NumField label="พื้นที่ bed ต่อรอบ" unit="m²" value={i.castingBedArea ?? 0} min={0} max={1e5} onChange={(v) => up({ castingBedArea: v })} />
+        <NumField label="กำลัง bed" unit="kPa" value={i.castingBedCapacity ?? 0} min={0} max={1e5} onChange={(v) => up({ castingBedCapacity: v })} />
+        {i.castingOrientation === 'vertical' && <><NumField label="Fresh pressure" unit="kPa" value={i.verticalFormPressure ?? 0} min={0} max={1e5} onChange={(v) => up({ verticalFormPressure: v })} /><NumField label="Form capacity" unit="kPa" value={i.verticalFormCapacity ?? 0} min={0} max={1e5} onChange={(v) => up({ verticalFormCapacity: v })} /></>}
+      </div>
+      <h4 style={{ margin: '6px 0 0' }}>ระบบรอยต่อแผ่น</h4>
+      <SelectField<'grouted-sleeve-loop' | 'welded-plate' | 'proprietary'> label="ระบบ" value={i.jointSystem ?? 'grouted-sleeve-loop'} options={[{ v: 'grouted-sleeve-loop', l: 'Grouted sleeve + loop wet joint' }, { v: 'welded-plate', l: 'Welded embedded plate' }, { v: 'proprietary', l: 'Proprietary connector' }]} onChange={(v) => up({ jointSystem: v })} />
+      {i.jointSystem !== 'grouted-sleeve-loop' && <div style={g2}><NumField label="φVn รอยต่อ" unit="kN" value={i.jointShearCapacity ?? 0} min={0} max={1e6} onChange={(v) => up({ jointShearCapacity: v })} /><NumField label="φTn รอยต่อ" unit="kN" value={i.jointTensionCapacity ?? 0} min={0} max={1e6} onChange={(v) => up({ jointTensionCapacity: v })} /></div>}
     </>); }
   }
 }
@@ -315,6 +327,19 @@ Vu = wu L / 2 = ${fmt(s.Vu, 2)} kN/m ;  φVc = 0.75 × 0.17 √f'c b d = ${fmt(s
       <tr><td className="mute">แรงแบกทานพื้น</td><td>{fmt(r.bearing.Pu, 1)} / {fmt(r.bearing.phiBn, 0)} kN/m (ระยะวาง {Math.round(r.bearing.length * 1000)} mm)</td></tr>
       {r.notes.map((n) => <tr key={n}><td colSpan={2} className="dim" style={{ fontSize: 12.5 }}>{n}</td></tr>)}
     </tbody></table>
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+      <table className="table"><thead><tr><th colSpan={2}>แบบหล่อ / การหล่อ · <span className={`chip ${r.casting.status === 'ok' ? 'ok' : r.casting.status === 'fail' ? 'bad' : 'warn'}`}>{r.casting.status}</span></th></tr></thead><tbody>
+        <tr><td className="mute">พื้นที่หน้าแผ่นรวม</td><td>{fmt(r.casting.faceArea, 2)} m² · {r.casting.cycles ?? '—'} รอบ</td></tr>
+        <tr><td className="mute">คอนกรีต / น้ำหนักสด</td><td>{fmt(r.casting.concreteVolume, 2)} m³ / {fmt(r.casting.wetWeight, 1)} kN</td></tr>
+        <tr><td className="mute">แบบข้าง / bed load</td><td>{fmt(r.casting.edgeFormArea, 2)} m² / {fmt(r.casting.bedLoad, 2)} kPa</td></tr>
+        {r.casting.notes.map((n) => <tr key={n}><td colSpan={2} className="warn">{n}</td></tr>)}
+      </tbody></table>
+      <table className="table"><thead><tr><th colSpan={2}>รอยต่อ · {r.jointDesign.system} · <span className={`chip ${r.jointDesign.status === 'ok' ? 'ok' : r.jointDesign.status === 'fail' ? 'bad' : 'warn'}`}>{r.jointDesign.status}</span></th></tr></thead><tbody>
+        <tr><td className="mute">Shear demand / φVn</td><td>{fmt(r.jointDesign.shearDemand, 1)} / {r.jointDesign.shearCapacity != null ? fmt(r.jointDesign.shearCapacity, 1) : '—'} kN</td></tr>
+        <tr><td className="mute">Tension demand / φTn</td><td>{fmt(r.jointDesign.tensionDemand, 1)} / {r.jointDesign.tensionCapacity != null ? fmt(r.jointDesign.tensionCapacity, 1) : '—'} kN</td></tr>
+        {r.jointDesign.notes.map((n) => <tr key={n}><td colSpan={2} className="dim">{n}</td></tr>)}
+      </tbody></table>
+    </div>
   </>); }
   return null;
 }

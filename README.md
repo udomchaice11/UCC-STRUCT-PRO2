@@ -1,6 +1,6 @@
 # UCC STRUCT
 
-โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.13.0
+โปรแกรมวิเคราะห์และออกแบบโครงสร้างบนเว็บ รุ่น 0.14.0
 
 พัฒนาโดย **อุดมชัย ไชยยะ**
 
@@ -32,9 +32,9 @@ Worker › Settings › Variables and Secrets
 
 โมเดลที่ใหญ่กว่าประมาณ 2 MB หลังบีบอัดต้องใช้ R2: เปิด R2 แล้วเพิ่ม `"r2_buckets": [{ "binding": "MODELS", "bucket_name": "ucc-struct-models" }]` ใน `wrangler.jsonc`
 
-### ดูหน้าตาเร็ว ๆ โดยไม่เชื่อม GitHub
+### Static upload
 
-Create application › Upload your static files › ลาก `index.html` กับโฟลเดอร์ `assets` จาก `ucc-struct-static.zip` (ไม่ใช่ซอร์สโค้ด) · โหมดนี้เป็นโหมดสาธิต ทุกอย่างเก็บในเบราว์เซอร์ของแต่ละคน
+แพ็กเกจ 0.14.0 ไม่มี `ucc-struct-static.zip` เพราะ environment ที่สร้างรุ่นนี้ติด HTTP 403 ระหว่างติดตั้ง dependency จึงไม่ฝัง static build เก่าจาก 0.13.0 ให้สับสน ให้ push source ขึ้น GitHub แล้วใช้ Cloudflare build; เมื่อ build ผ่านจึงค่อยดาวน์โหลด `dist` ไปทำ static upload หากต้องการ
 
 ## กู้บัญชีผู้ดูแลระบบ
 
@@ -56,7 +56,10 @@ Create application › Upload your static files › ลาก `index.html` ก�
 
 - **Wind Engine 0.13.0** มยผ. 1311-50 และ ASCE 7-22 แบบ plug-in; วิธีพลศาสตร์คำนวณ Cg ตามบท 3 และ CL′/FL/RL, CT′/FT/RT, nW/nT, across-wind acceleration และการรวมผลบท 4.5 ตามสมการ (4-1)–(4-21); code design และ CFD D3Q19 หมุนได้ทุก 15° ส่วน CFD ยังเป็น reference cross-check และรูปทรงหลังคา/อาคารขั้นบันไดยังใช้ aerodynamic envelope โดยประมาณ
 - **Data-gated underground helpers** lift pit, ถังใต้ดิน และกำแพงกันดินไม่เดา Ka/γsoil/surcharge/ระดับน้ำอีกต่อไป; geometry สร้างได้ แต่แรงดิน/น้ำจะถูกบล็อกและเตือนจนผู้ใช้กรอกค่าจากโครงการ
-- **AISC 360-22 (Partial)** โมดูล General ตรวจ tension/compression buckling และ H1 interaction ได้; flexure/shear จะขึ้น `blocked` จนกรอก Z/Aw และยืนยัน compactness, LTB และ web slenderness; connection design ยังต้องใช้ bolt/weld/plate จริง
+- **Section Designer / Built-up I** ใช้ได้ทั้งหน้า Define › Frame Sections ของโมดูลอาคารและโมดูล General; คำนวณ A, centroid, I22/I33, J, S, Z และ Aw จากแผ่น แล้วส่ง Z/Aw เข้า AISC design โดย compactness, LTB, web slenderness และงานเชื่อมยังต้องยืนยันจากรายละเอียดจริง
+- **Portal / tapered / PEB / cellular** โมดูล General สร้าง portal frame, tapered portal แบบแบ่งช่วง stiffness, PEB หลายเฟรมพร้อม longitudinal ties/bracing และ cellular-beam frame; cellular web-post buckling/Vierendeel ใช้ data gate ตามกำลังจากวิธีที่ตรวจสอบแล้ว ไม่เดาค่า
+- **AISC 360-22 + จุดต่อ (Partial/Data-gated)** ตรวจ tension/compression buckling, H1, flexure/shear เมื่อ section qualification ครบ; เพิ่ม base-plate bearing/plate screen, bolt shear, fillet weld และ plate shear ส่วน anchor Chapter 17, block shear, bearing/tear-out, eccentric group และ prying ยังบล็อกจนมี geometry/capacity จริง
+- **Precast fabrication** รองรับแนวตัดอัตโนมัติหรือ manual cuts, ปริมาณแผ่น/คอนกรีต/แบบข้าง, casting-bed cycles/load, แบบหล่อแนวตั้งแบบ data-gated, handling factor และระบบรอยต่อ grouted sleeve-loop / welded plate / proprietary พร้อม demand-capacity status
 - **หน้าต่างแบบ SAP2000** เมนูครบ เปิด/ปิดหน้าต่าง 3-D และแปลนแยกกัน เลื่อนชั้นในหน้าต่างแปลน (PageUp/PageDown) แปลนทุกชั้นแบบ XY คลิกชิ้นส่วนหรือจุดต่อเพื่อดูคุณสมบัติ แรงภายใน แรงปฏิกิริยา
 - **ขั้นตอนวิเคราะห์** เลือกโครง 3D หรือพื้น XY จากนั้นกด Check Model → Run → ออกแบบ มุมมองแปลนและ 3D เลือกอิสระจากประเภทการวิเคราะห์ โปรแกรมล้างผลเดิมเมื่อแก้โมเดล และแสดงการประกอบเมทริกซ์ การแก้สมการราย Load Case และการรวมผลใน Run Log
 - **Analysis Core Phase 1** sparse Cholesky LLᵀ แบบ supernodal ใช้ AMD ordering และ WASM numeric kernel ใน Web Worker, Modal จาก Mass Source, รูปโหมด animation และ mass participation, Response Spectrum CQC/SRSS ตาม มยผ. 1301/1302-61 พร้อม scale base shearและกู้ member/shell force envelope ไปยัง design, และ P-Δ/P-δ แบบ iterative geometric stiffness

@@ -38,6 +38,19 @@ export interface PrecastWallInput {
   roughened: boolean;
   /** Splice sleeve bar diameter, mm */
   sleeveBar: number;
+  /** Optional user layout. Include 0 and wall length; when omitted the automatic cutter is used. */
+  manualCuts?: number[];
+  /** Casting/handling inputs. Capacities are project/vendor values; zero means not supplied. */
+  castingOrientation?: 'horizontal' | 'vertical';
+  castingBedArea?: number;
+  castingBedCapacity?: number;
+  verticalFormPressure?: number;
+  verticalFormCapacity?: number;
+  handlingFactor?: number;
+  /** Joint family. Non-default systems require verified project capacities. */
+  jointSystem?: 'grouted-sleeve-loop' | 'welded-plate' | 'proprietary';
+  jointShearCapacity?: number;
+  jointTensionCapacity?: number;
 }
 
 export const defaultPrecastWall: PrecastWallInput = {
@@ -45,6 +58,9 @@ export const defaultPrecastWall: PrecastWallInput = {
   openings: [{ x: 1.2, w: 0.9, sill: 0, h: 2.1 }, { x: 5.4, w: 1.2, sill: 0.9, h: 1.2 }],
   fc: 35, fy: 390, fcGrout: 45, floorDL: 12, floorLL: 6, roofDL: 9, roofLL: 3, windP: 1.2, storyShear: [180, 140, 90, 40],
   liftSWL: 25, craneT: 8, roughened: false, sleeveBar: 16,
+  castingOrientation: 'horizontal', castingBedArea: 25, castingBedCapacity: 0,
+  verticalFormPressure: 0, verticalFormCapacity: 0, handlingFactor: 1.5,
+  jointSystem: 'grouted-sleeve-loop', jointShearCapacity: 0, jointTensionCapacity: 0,
 };
 
 export interface PanelResult {
@@ -70,6 +86,15 @@ export interface PrecastWallResult {
   /** Overturning tension at the wall ends (first story) and sleeves for it */
   overturning: { Mu: number; T: number; As: number; endSleeves: number };
   bearing: { Pu: number; phiBn: number; length: number };
+  casting: {
+    orientation: 'horizontal' | 'vertical'; faceArea: number; concreteVolume: number; wetWeight: number;
+    edgeFormArea: number; bedLoad: number; cycles?: number; pressure?: number;
+    status: 'ok' | 'fail' | 'blocked'; notes: string[];
+  };
+  jointDesign: {
+    system: 'grouted-sleeve-loop' | 'welded-plate' | 'proprietary'; shearDemand: number; tensionDemand: number;
+    shearCapacity?: number; tensionCapacity?: number; status: 'ok' | 'fail' | 'blocked'; notes: string[];
+  };
   status: Status;
   notes: string[];
 }
@@ -103,11 +128,26 @@ export function cutPanels(L: number, maxW: number, openings: Opening[], minPier:
   return { cuts: [0, L], error: 'ตัดแผ่นให้แคบกว่าความกว้างสูงสุดไม่ได้ เพราะช่องเปิดอยู่ชิดกันเกินไป ลดขนาดช่องเปิดหรือเพิ่มความกว้างแผ่น' };
 }
 
+/** Validate an explicit panel layout before it replaces automatic cutting. */
+export function validatePanelCuts(L: number, cuts: number[], maxW: number, openings: Opening[], minPier: number): { cuts: number[]; error?: string } {
+  const sorted = [...new Set(cuts.map((value) => Math.round(value * 1000) / 1000))].sort((a, b) => a - b);
+  if (sorted.length < 2 || Math.abs(sorted[0]) > 1e-9 || Math.abs(sorted.at(-1)! - L) > 1e-9) return { cuts: sorted, error: 'Manual cuts ต้องเริ่มที่ 0 และจบที่ความยาวผนัง' };
+  for (let k = 1; k < sorted.length; k++) {
+    const width = sorted[k] - sorted[k - 1];
+    if (!(width > 0) || width > maxW + 1e-9) return { cuts: sorted, error: `Manual panel ${k} กว้าง ${width.toFixed(3)} m เกินค่ากำหนด` };
+  }
+  for (const cut of sorted.slice(1, -1)) for (const opening of openings) {
+    if (cut > opening.x - minPier - 1e-9 && cut < opening.x + opening.w + minPier + 1e-9) return { cuts: sorted, error: `Manual cut ${cut.toFixed(3)} m ตัดผ่านช่องเปิดหรือทำให้ pier แคบกว่า ${minPier} m` };
+  }
+  return { cuts: sorted };
+}
+
 export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
   const notes: string[] = [];
   const { length: L, t, fc, fy } = inp;
   const ns = inp.storyHeights.length;
-  const { cuts, error } = cutPanels(L, inp.maxPanelWidth, inp.openings, inp.minPier);
+  const resolved = inp.manualCuts?.length ? validatePanelCuts(L, inp.manualCuts, inp.maxPanelWidth, inp.openings, inp.minPier) : cutPanels(L, inp.maxPanelWidth, inp.openings, inp.minPier);
+  const { cuts, error } = resolved;
   if (error) notes.push(error);
   const mu = inp.roughened ? 1.0 : 0.6;
   const gamma = 24;
@@ -175,8 +215,8 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
       const vmax = 0.75 * Math.min(0.2 * Math.min(fc, inp.fcGrout), 3.3 + 0.08 * Math.min(fc, inp.fcGrout), 11) * tmm * net * 1000 / 1000;
       if (Vu > vmax) pnotes.push(`แรงเฉือนที่รอยต่อแนวนอน ${Vu.toFixed(0)} kN เกินขีดจำกัดของ shear friction ${vmax.toFixed(0)} kN`);
       ratio = Math.max(ratio, Vu / phiVnJoint);
-      // lifting: inserts for 1.5 × weight (stripping and dynamic), at least 2
-      const inserts = Math.max(2, Math.ceil((1.5 * Wkn) / inp.liftSWL));
+       // lifting insert count uses the user handling factor; insert SWL remains manufacturer/project data.
+       const inserts = Math.max(2, Math.ceil(((inp.handlingFactor ?? 1.5) * Wkn) / inp.liftSWL));
       if (tonnes > inp.craneT) pnotes.push(`แผ่นหนัก ${tonnes.toFixed(1)} t เกินพิกัดเครน ${inp.craneT} t ลดความกว้างแผ่น`);
       if (net < inp.minPier) pnotes.push('ส่วนทึบของแผ่นแคบเกินไป');
       let status: Status = ratio > 1 || !need.ok || net < inp.minPier ? 'fail' : pnotes.length ? 'warn' : 'ok';
@@ -211,9 +251,50 @@ export function designPrecastWall(inp: PrecastWallInput): PrecastWallResult {
   const PuB = 1.2 * inp.floorDL + 1.6 * inp.floorLL;
   const phiBn = (0.65 * 0.85 * fc * bearingLen * 1000 * 1000) / 1000;
   if (PuB > phiBn) { notes.push('แรงแบกทานของพื้นบนผนังเกินกำลัง'); worst = 'fail'; }
+  const faceArea = panels.reduce((sum, panel) => sum + panel.width * panel.height - panel.openings.reduce((s, opening) => s + opening.w * Math.min(opening.h, panel.height - opening.sill), 0), 0);
+  const concreteVolume = panels.reduce((sum, panel) => sum + panel.weight / gamma, 0);
+  const wetWeight = concreteVolume * gamma;
+  const edgeFormArea = panels.reduce((sum, panel) => sum + 2 * (panel.width + panel.height) * t, 0);
+  const orientation = inp.castingOrientation ?? 'horizontal';
+  const castingNotes: string[] = [];
+  const bedLoad = gamma * t;
+  let castingStatus: 'ok' | 'fail' | 'blocked' = 'ok';
+  let cycles: number | undefined, pressure: number | undefined;
+  if ((inp.castingBedArea ?? 0) > 0) cycles = Math.ceil(faceArea / inp.castingBedArea!);
+  else { castingStatus = 'blocked'; castingNotes.push('จำนวนรอบหล่อถูกบล็อก: ต้องกรอกพื้นที่ casting bed ที่ใช้ได้ต่อรอบ'); }
+  if (orientation === 'horizontal') {
+    if ((inp.castingBedCapacity ?? 0) > 0) {
+      if (bedLoad > inp.castingBedCapacity!) { castingStatus = 'fail'; castingNotes.push(`น้ำหนักคอนกรีตสด ${bedLoad.toFixed(2)} kPa เกินกำลัง casting bed ${inp.castingBedCapacity} kPa`); }
+    } else { castingStatus = 'blocked'; castingNotes.push('กำลัง casting bed ถูกบล็อก: ต้องกรอก allowable construction load ของ bed'); }
+  } else {
+    pressure = inp.verticalFormPressure ?? 0;
+    if (!(pressure > 0 && (inp.verticalFormCapacity ?? 0) > 0)) { castingStatus = 'blocked'; castingNotes.push('แบบหล่อแนวตั้งถูกบล็อก: ต้องกรอก fresh-concrete pressure และกำลังแบบหล่อจากแผนเทจริง'); }
+    else if (pressure > inp.verticalFormCapacity!) { castingStatus = 'fail'; castingNotes.push(`แรงดันคอนกรีตสด ${pressure.toFixed(2)} kPa เกินกำลังแบบหล่อ ${inp.verticalFormCapacity} kPa`); }
+  }
+  const system = inp.jointSystem ?? 'grouted-sleeve-loop';
+  const shearDemand = Math.max(V1, ...panels.map((panel) => panel.Vu));
+  const tensionDemand = T;
+  const jointNotes: string[] = [];
+  let shearCapacity: number | undefined, tensionCapacity: number | undefined;
+  if (system === 'grouted-sleeve-loop') {
+    shearCapacity = Math.min(...panels.map((panel) => panel.phiVnJoint));
+    tensionCapacity = endSleeves * area(inp.sleeveBar) * fy * 0.9 / 1000;
+    jointNotes.push('กำลังรอยต่อคำนวณจาก shear friction และเหล็ก sleeve ตาม ACI 318-19 §22.9; ต้องยืนยัน development/qualification ของ sleeve');
+  } else {
+    if ((inp.jointShearCapacity ?? 0) > 0) shearCapacity = inp.jointShearCapacity;
+    if ((inp.jointTensionCapacity ?? 0) > 0) tensionCapacity = inp.jointTensionCapacity;
+    if (!shearCapacity || !tensionCapacity) jointNotes.push(`${system} ถูกบล็อก: ต้องกรอก factored shear/tension capacity จาก shop drawing หรือผู้ผลิต`);
+  }
+  const jointBlocked = !shearCapacity || !tensionCapacity;
+  const jointFailed = !jointBlocked && (shearDemand > shearCapacity! + 1e-9 || tensionDemand > tensionCapacity! + 1e-9);
+  const jointStatus: 'ok' | 'fail' | 'blocked' = jointFailed ? 'fail' : jointBlocked ? 'blocked' : 'ok';
+  if (castingStatus === 'fail' || jointStatus === 'fail') worst = 'fail';
+  else if ((castingStatus === 'blocked' || jointStatus === 'blocked') && worst === 'ok') worst = 'warn';
   notes.push('วิธีผนังอย่างง่าย ACI 318-19 §11.5.3 (k = 1.0, ปลายบนล่างยึดไม่ให้เคลื่อนที่) ใช้ได้เมื่อแรงลัพธ์อยู่ใน h/6 · รวมแรงอัดกับโมเมนต์แบบเส้นตรง (อนุรักษ์)');
   notes.push(`รอยต่อแนวนอน: shear friction μ = ${mu} (${inp.roughened ? 'ผิวทำหยาบ' : 'ผิวเรียบหล่อชิด'}) φ = 0.75 · grout f'c ${inp.fcGrout} MPa หนา ${inp.jointH * 1000} mm`);
-  return { input: inp, cuts, panels, vJoint: { q, V: Vj, Avf, loops }, overturning: { Mu, T, As: AsT, endSleeves }, bearing: { Pu: PuB, phiBn, length: bearingLen }, status: worst, notes };
+  return { input: inp, cuts, panels, vJoint: { q, V: Vj, Avf, loops }, overturning: { Mu, T, As: AsT, endSleeves }, bearing: { Pu: PuB, phiBn, length: bearingLen },
+    casting: { orientation, faceArea, concreteVolume, wetWeight, edgeFormArea, bedLoad, cycles, pressure, status: castingStatus, notes: castingNotes },
+    jointDesign: { system, shearDemand, tensionDemand, shearCapacity, tensionCapacity, status: jointStatus, notes: jointNotes }, status: worst, notes };
 }
 
 export interface StairInput {

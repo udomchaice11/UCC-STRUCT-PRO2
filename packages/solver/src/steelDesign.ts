@@ -125,8 +125,12 @@ export function designSteelMembers(model: Model, analysis: AnalysisResult): Aisc
       Mu3 = Math.max(Mu3, Math.abs(force[5]), Math.abs(force[11])); Vu2 = Math.max(Vu2, Math.abs(force[1]), Math.abs(force[7])); Vu3 = Math.max(Vu3, Math.abs(force[2]), Math.abs(force[8]));
     }
     const L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    // Existing schema always supplies A/I/J. Flexure/shear remain deliberately blocked until section-detail fields are supplied.
+    const steel = section.steel;
+    // Section Designer supplies Z/Aw, but compactness/LTB/web slenderness remain explicit confirmations.
     return [designAiscSteel({ id: member.id, Fy: material.fy, E: material.E / 1000, A: section.A, I2: section.I22, I3: section.I33, L,
-      Pu, Mu2, Mu3, Vu2, Vu3 })];
+      Pu, Mu2, Mu3, Vu2, Vu3, Z2: steel?.Z2, Z3: steel?.Z3,
+      Aw2: steel?.Aw2, Aw3: steel?.Aw3,
+      flexureQualified: steel?.compactnessConfirmed === true && steel?.ltbConfirmed === true,
+      webNonSlender: steel?.webNonSlenderConfirmed === true })];
   });
 }

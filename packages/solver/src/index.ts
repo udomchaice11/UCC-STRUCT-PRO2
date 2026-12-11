@@ -14,8 +14,14 @@ export { analyze, combine, ModelError } from './analyze';
 export { memberStations, memberExtreme, memberStress, type Stations, type ForceKey } from './diagram';
 export { generateBuilding, defaultBuilding, emptyBuilding, normalizeParams, rectSection, sectionName, type BuildingParams, type SlabType } from './generate';
 export { applyBuildingTemplates, defaultBuildingTemplates, type BuildingTemplateOptions, type RoofPreset, type TrussPreset } from './buildingTemplates';
-export { generateGeneralStructure, defaultGeneralStructure, type GeneralStructureInput, type GeneralStructurePreset } from './generalStructures';
+export { generateGeneralStructure, defaultGeneralStructure, defaultBuiltUpSection, type GeneralStructureInput, type GeneralStructurePreset } from './generalStructures';
 export { designAiscSteel, designSteelMembers, type AiscSteelInput, type AiscSteelResult, type SteelDesignStatus } from './steelDesign';
+export {
+  createBuiltUpISection, designBasePlate, designCellularBeam, designSteelConnection,
+  type BuiltUpISectionInput, type BasePlateInput, type BasePlateResult,
+  type CellularBeamInput, type CellularBeamResult, type ConnectionKind,
+  type SteelConnectionInput, type SteelConnectionResult,
+} from './steelSections';
 export { applyOps, autoGroups, floorModel, splitMember, memberLength, stairLoads, type Op, type ReleaseDof } from './ops';
 export {
   designAll, designBeam, designColumn, designSlab, designFooting, flexureAs, phiMn, interaction, mCapacity, chooseBars, beta1, CONCRETE_DESIGN_CODES,
@@ -31,7 +37,7 @@ export { buildNodalMass, solveModes, responseSpectrum } from './advanced';
 export { winklerSpring, pileGroupSpring } from './springs';
 export { memberAxes, memberEnds, type Vec3 } from './frame';
 export * as io from './io';
-export { designPrecastWall, cutPanels, defaultPrecastWall, designStair, defaultStair, type PrecastWallInput, type PrecastWallResult, type PanelResult, type Opening, type StairInput, type StairResult } from './precast';
+export { designPrecastWall, cutPanels, validatePanelCuts, defaultPrecastWall, designStair, defaultStair, type PrecastWallInput, type PrecastWallResult, type PanelResult, type Opening, type StairInput, type StairResult } from './precast';
 export * from './thai';
 export * from './thaiStructuralRegulation';
 export * from './seismicDesignRegulation';

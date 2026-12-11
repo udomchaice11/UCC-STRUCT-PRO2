@@ -45,7 +45,26 @@ export interface Section {
   I22: number;
   /** Torsion constant, m⁴ */
   J: number;
-  shape?: { kind: 'rect'; b: number; h: number };
+  /** Display envelope and optional plate geometry. b is local-2 width, h is local-3 depth. */
+  shape?:
+    | { kind: 'rect'; b: number; h: number }
+    | { kind: 'builtup-i'; b: number; h: number; tw: number; tfTop: number; tfBottom: number; bfTop: number; bfBottom: number };
+  /** Steel design properties produced by Section Designer or imported from a verified catalogue. */
+  steel?: {
+    source: 'section-designer-builtup-i' | 'catalogue' | 'user';
+    /** Plastic/elastic section moduli, m³. */
+    Z2?: number; Z3?: number; S2?: number; S3?: number;
+    /** Shear areas for V2/V3, m². */
+    Aw2?: number; Aw3?: number;
+    /** Centroid coordinates in the section envelope, m. */
+    centroid2?: number; centroid3?: number;
+    flangeOutstandRatio?: number;
+    webSlenderness?: number;
+    compactnessConfirmed?: boolean;
+    ltbConfirmed?: boolean;
+    webNonSlenderConfirmed?: boolean;
+    notes?: string[];
+  };
 }
 
 export type MemberKind = 'beam' | 'column' | 'brace';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { rectSection, type BuildingParams, type Model, type Op, type Section } from '@udomstr/solver';
+import { createBuiltUpISection, rectSection, type BuildingParams, type Model, type Op, type Section } from '@udomstr/solver';
 import { fmt } from '../lib/format';
 import { MAX_NODES } from '../lib/modelSize';
 import FloatWin from './FloatWin';
@@ -75,6 +75,7 @@ export function GridStoryForm({ model, manual, onApply, onClose }: { model: Mode
 export function SectionsForm({ model, selected, onResize, onSelect, onAssign, onDefine, onClose }: { model: Model; selected: string[]; onResize: (members: string[], b: number, h: number) => void; onSelect: (ids: string[]) => void; onAssign: (section: string) => void; onDefine: (section: Section) => void; onClose: () => void }) {
   const [edit, setEdit] = useState<Record<string, { b: string; h: string }>>({});
   const [draft, setDraft] = useState({ id: '', name: '', b: '0.30', h: '0.60' });
+  const [built, setBuilt] = useState({ id: 'BU-I', name: 'Built-up I', depth: '0.45', tw: '0.008', bf: '0.20', tf: '0.012', compact: false, ltb: false, web: false });
   const [err, setErr] = useState('');
   const add = () => {
     const id = draft.id.trim().replace(/\s+/g, '-'), name = draft.name.trim() || id;
@@ -83,8 +84,17 @@ export function SectionsForm({ model, selected, onResize, onSelect, onAssign, on
     onDefine(rectSection(id, name, b, h));
     setDraft({ id: '', name: '', b: draft.b, h: draft.h }); setErr('');
   };
+  const addBuilt = () => {
+    const id = built.id.trim().replace(/\s+/g, '-'), depth = Number(built.depth), tw = Number(built.tw), bf = Number(built.bf), tf = Number(built.tf);
+    if (!id || ![depth, tw, bf, tf].every((value) => value > 0)) { setErr('กรอกรหัสและมิติ Built-up I เป็นค่าบวก'); return; }
+    try {
+      onDefine(createBuiltUpISection({ id, name: built.name.trim() || id, depth, webThickness: tw, topFlangeWidth: bf, topFlangeThickness: tf,
+        bottomFlangeWidth: bf, bottomFlangeThickness: tf, compactnessConfirmed: built.compact, ltbConfirmed: built.ltb, webNonSlenderConfirmed: built.web }));
+      setErr('');
+    } catch (error) { setErr(error instanceof Error ? error.message : 'สร้างหน้าตัดไม่ได้'); }
+  };
   return (
-    <FloatWin title="Frame Sections · หน้าตัด" onClose={onClose} width={620} x={110} y={130}>
+    <FloatWin title="Frame Sections · Section Designer" onClose={onClose} width={760} x={90} y={100}>
       <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--bg2)' }}>
         <strong style={{ fontSize: 13.5 }}>เพิ่มหน้าตัดสี่เหลี่ยม</strong>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr .8fr .8fr auto', gap: 6, marginTop: 6, alignItems: 'end' }}>
@@ -94,6 +104,25 @@ export function SectionsForm({ model, selected, onResize, onSelect, onAssign, on
           <label className="field">h (m)<input className="input num" value={draft.h} onChange={(e) => setDraft({ ...draft, h: e.target.value })} /></label>
           <button className="btn btn-primary" onClick={add}><Plus size={14} />เพิ่ม</button>
         </div>
+        {err && <span className="err">{err}</span>}
+      </div>
+      <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--bg2)' }}>
+        <strong style={{ fontSize: 13.5 }}>Built-up I · คำนวณ A, I, J, S, Z และ Aw จากแผ่น</strong>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr repeat(4,.8fr) auto', gap: 6, marginTop: 6, alignItems: 'end' }}>
+          <label className="field">รหัส<input className="input" value={built.id} onChange={(e) => setBuilt({ ...built, id: e.target.value })} /></label>
+          <label className="field">ชื่อ<input className="input" value={built.name} onChange={(e) => setBuilt({ ...built, name: e.target.value })} /></label>
+          <label className="field">d (m)<input className="input num" value={built.depth} onChange={(e) => setBuilt({ ...built, depth: e.target.value })} /></label>
+          <label className="field">tw (m)<input className="input num" value={built.tw} onChange={(e) => setBuilt({ ...built, tw: e.target.value })} /></label>
+          <label className="field">bf (m)<input className="input num" value={built.bf} onChange={(e) => setBuilt({ ...built, bf: e.target.value })} /></label>
+          <label className="field">tf (m)<input className="input num" value={built.tf} onChange={(e) => setBuilt({ ...built, tf: e.target.value })} /></label>
+          <button className="btn btn-primary" onClick={addBuilt}><Plus size={14} />เพิ่ม</button>
+        </div>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8, fontSize: 12.5 }}>
+          <label><input type="checkbox" checked={built.compact} onChange={(e) => setBuilt({ ...built, compact: e.target.checked })} /> ยืนยัน compactness</label>
+          <label><input type="checkbox" checked={built.ltb} onChange={(e) => setBuilt({ ...built, ltb: e.target.checked })} /> ยืนยัน LTB/bracing</label>
+          <label><input type="checkbox" checked={built.web} onChange={(e) => setBuilt({ ...built, web: e.target.checked })} /> ยืนยัน web non-slender</label>
+        </div>
+        <p className="dim" style={{ margin: '6px 0 0', fontSize: 12 }}>การยืนยันสามรายการเป็นความรับผิดชอบของผู้ออกแบบ โปรแกรมไม่เดา unbraced length, restraint, weld หรือ fabrication tolerance</p>
         {err && <span className="err">{err}</span>}
       </div>
       <table className="table">
@@ -109,7 +138,7 @@ export function SectionsForm({ model, selected, onResize, onSelect, onAssign, on
                 <td className="r"><input className="input num" style={{ width: 80, height: 32 }} aria-label={`${s.name} h`} value={e.h} onChange={(ev) => setEdit({ ...edit, [s.id]: { ...e, h: ev.target.value } })} disabled={!s.shape} /></td>
                 <td className="r num">{ids.length}</td>
                 <td style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                  <button className="btn" style={{ height: 32 }} disabled={!ids.length || !edit[s.id]} title="เปลี่ยนขนาดของชิ้นส่วนที่ใช้หน้าตัดนี้" onClick={() => { const b = parseFloat(e.b), h = parseFloat(e.h); if (b > 0 && h > 0) onResize(ids, b, h); }}>แก้ขนาด</button>
+                  <button className="btn" style={{ height: 32 }} disabled={!ids.length || !edit[s.id] || s.shape?.kind !== 'rect'} title="แก้ขนาดได้เฉพาะหน้าตัดสี่เหลี่ยม; Built-up I ให้สร้างรายการใหม่เพื่อเก็บที่มา" onClick={() => { const b = parseFloat(e.b), h = parseFloat(e.h); if (b > 0 && h > 0) onResize(ids, b, h); }}>แก้ขนาด</button>
                   <button className="btn btn-primary" style={{ height: 32 }} disabled={!selected.length} onClick={() => onAssign(s.id)}>ใส่ให้ที่เลือก ({selected.length})</button>
                 </td>
               </tr>
